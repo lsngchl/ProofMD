@@ -1,15 +1,14 @@
 namespace ProofMD;
 
 /// <summary>
-/// Reports changes to the open document, its ProofFold manifest and folds, and its
-/// unresolved marker. Events arrive on thread-pool threads.
+/// Reports changes to the open document and its ProofFold manifest and folds. Events
+/// arrive on thread-pool threads.
 /// </summary>
 internal sealed class DocumentWatcher : IDisposable
 {
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly string _documentPath;
     private readonly string _manifestPath;
-    private readonly string _unresolvedPath;
     private readonly string? _foldsDirectory;
 
     public DocumentWatcher(string documentPath, string? foldsDirectory)
@@ -18,7 +17,6 @@ internal sealed class DocumentWatcher : IDisposable
         _foldsDirectory = foldsDirectory;
         string directory = Path.GetDirectoryName(documentPath)!;
         _manifestPath = Path.Combine(directory, ProofFoldStructure.ManifestFileName);
-        _unresolvedPath = UnresolvedStateStore.SidecarPath(documentPath);
 
         // The document folder also reveals a folds folder being created or removed.
         bool foldsInDocumentFolder = MarkdownPaths.AreEqual(foldsDirectory, directory);
@@ -30,7 +28,6 @@ internal sealed class DocumentWatcher : IDisposable
     }
 
     public event Action? ContentChanged;
-    public event Action? UnresolvedChanged;
 
     public void Dispose()
     {
@@ -77,11 +74,6 @@ internal sealed class DocumentWatcher : IDisposable
         if (AffectsContent(eventArgs.FullPath) || (oldPath is not null && AffectsContent(oldPath)))
         {
             ContentChanged?.Invoke();
-        }
-        if (MarkdownPaths.AreEqual(eventArgs.FullPath, _unresolvedPath) ||
-            MarkdownPaths.AreEqual(oldPath, _unresolvedPath))
-        {
-            UnresolvedChanged?.Invoke();
         }
     }
 

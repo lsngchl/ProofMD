@@ -8,13 +8,13 @@ var tests = new (string Name, Func<string, Task> Run)[]
     ("markdown link resolution", TestMarkdownPaths),
     ("navigation policy", TestNavigationPolicy),
     ("viewer messages", TestViewerMessages),
-    ("unresolved markers", TestUnresolvedMarkers),
     ("ProofFold structure", TestProofFoldStructure),
     ("ProofFold recovery", TestProofFoldRecovery),
     ("session opening", TestSessionOpening),
     ("session navigation and history", TestSessionNavigation),
     ("session reload", TestSessionReload),
-    ("session unresolved state", TestSessionUnresolved),
+    ("session editing", TestSessionEditing),
+    ("session macros", TestSessionMacros),
 };
 
 int failures = 0;
@@ -89,37 +89,20 @@ static Task TestNavigationPolicy(string root)
 static Task TestViewerMessages(string root)
 {
     ViewerMessage? link = ViewerMessage.Parse(
-        """{"type":"open-markdown-link","href":"a.md","order":2,"position":{"sourceLine":17,"offset":-12.5,"scrollY":640.25}}""");
-    Assert(link is { Type: "open-markdown-link", Href: "a.md", Order: 2 } &&
+        """{"type":"open-markdown-link","href":"a.md","position":{"sourceLine":17,"offset":-12.5,"scrollY":640.25}}""");
+    Assert(link is { Type: "open-markdown-link", Href: "a.md" } &&
         link.ValidPosition == new DocumentPosition(17, -12.5, 640.25),
         "Link messages should carry their position.");
     Assert(ViewerMessage.Parse("""{"type":"go-back","position":{"sourceLine":0,"scrollY":1}}""")!.ValidPosition is null,
         "Invalid positions should be ignored.");
     Assert(ViewerMessage.Parse("""{"type":"go-back","position":{"scrollY":120}}""")!.ValidPosition == new DocumentPosition(null, 0, 120),
         "A position without a source line keeps its pixel fallback.");
-    Assert(ViewerMessage.Parse("not json") is null && ViewerMessage.Parse("""{"order":"x"}""") is null,
+    Assert(ViewerMessage.Parse("not json") is null && ViewerMessage.Parse("""{"contextId":"x"}""") is null,
         "Malformed messages should be ignored.");
     using JsonDocument serialized = JsonDocument.Parse(ViewerMessage.Serialize(new { restorePosition = new DocumentPosition(3, 1, 2) }));
     JsonElement position = serialized.RootElement.GetProperty("restorePosition");
     Assert(position.GetProperty("sourceLine").GetInt32() == 3 && !position.TryGetProperty("isValid", out _),
         "Positions should serialize with the viewer's field names only.");
-    return Task.CompletedTask;
-}
-
-static Task TestUnresolvedMarkers(string root)
-{
-    string document = WriteDocument(root, "a.md");
-    string marker = UnresolvedStateStore.SidecarPath(document);
-    Assert(marker == document + ".unresolved", "The marker should extend the full file name.");
-    Assert(UnresolvedStateStore.SidecarPath(Path.ChangeExtension(document, ".markdown")) != marker,
-        "Documents that differ only in extension should keep separate markers.");
-    Assert(!UnresolvedStateStore.IsUnresolved(document), "Documents start resolved.");
-    UnresolvedStateStore.SetUnresolved(document, true);
-    UnresolvedStateStore.SetUnresolved(document, true);
-    Assert(UnresolvedStateStore.IsUnresolved(document) && File.ReadAllText(marker) == "status: unresolved\n",
-        "Marking unresolved should create a readable marker idempotently.");
-    UnresolvedStateStore.SetUnresolved(document, false);
-    Assert(!File.Exists(marker), "Clearing the state should remove the marker.");
     return Task.CompletedTask;
 }
 
@@ -199,13 +182,11 @@ static async Task TestSessionOpening(string root)
     var probe = new SessionProbe(document.ToUpperInvariant());
     await probe.Session.ViewerReadyAsync();
     Assert(probe.Session.CurrentPath == document, "The open document should use its on-disk name.");
-    Assert(probe.Types().SequenceEqual(["open-markdown", "map-state"]), "Opening should send the document and its map.");
-    Assert(probe.Last("map-state").GetProperty("root").GetString() == document, "The map should start at the document.");
+    Assert(probe.Types().SequenceEqual(["open-markdown"]), "Opening should send the document.");
 
     probe.Messages.Clear();
     await probe.Session.ViewerReadyAsync();
-    Assert(probe.Types().SequenceEqual(["open-markdown", "map-state"]),
-        "If the page loads again, the current document should be sent again.");
+    Assert(probe.Messages.Count == 0, "The start document should open only once.");
 }
 
 static async Task TestSessionNavigation(string root)
@@ -217,29 +198,18 @@ static async Task TestSessionNavigation(string root)
     await probe.Session.ViewerReadyAsync();
 
     var position = new DocumentPosition(12, 4, 300);
-    await probe.Session.OpenLinkAsync("chapter.md", sourceDocument: null, order: 1, position);
+    await probe.Session.OpenLinkAsync("chapter.md", sourceDocument: null, position);
     Assert(probe.Session.CurrentPath == chapter && probe.Session.HistoryCount == 1,
-        "Following a link should open its target and remember where the reader was.");
-    JsonElement map = probe.Last("map-state");
-    Assert(map.GetProperty("current").GetString() == chapter &&
-        map.GetProperty("previous").GetString() == start &&
-        map.GetProperty("nodes").GetArrayLength() == 2 &&
-        map.GetProperty("edges")[0].GetProperty("to").GetString() == chapter &&
-        map.GetProperty("edges")[0].GetProperty("order").GetInt32() == 1,
-        "The map should record the link with its on-disk target name and order.");
+        "Following a link should open its target, with its on-disk name, and remember where the reader was.");
 
-    await probe.Session.OpenLinkAsync("paper.pdf", null, null, position);
-    await probe.Session.OpenLinkAsync("missing.md", null, null, position);
+    await probe.Session.OpenLinkAsync("paper.pdf", null, position);
+    await probe.Session.OpenLinkAsync("missing.md", null, position);
     Assert(probe.Session.CurrentPath == chapter && probe.Errors.Count == 1 && probe.Session.HistoryCount == 1,
         "Failed links should leave the open document and history unchanged.");
 
-    await probe.Session.OpenLinkAsync("sub/appendix.md", null, 0, null);
-    await probe.Session.UpdateLinkOrdersAsync(contextId: 999, [new LinkOrder("x.md", 0)]);
-    await probe.Session.OpenMapNodeAsync(start, null);
-    Assert(probe.Session.CurrentPath == start && probe.Session.HistoryCount == 3, "Map nodes should open with history.");
-    await probe.Session.OpenMapNodeAsync(start, null);
-    await probe.Session.OpenMapNodeAsync(Path.Combine(root, "unknown.md"), null);
-    Assert(probe.Session.HistoryCount == 3, "Opening the current or an unknown node should do nothing.");
+    await probe.Session.OpenLinkAsync("sub/appendix.md", null, null);
+    await probe.Session.OpenLinkAsync("../start.md", null, null);
+    Assert(probe.Session.CurrentPath == start && probe.Session.HistoryCount == 3, "Each followed link should add to history.");
 
     probe.Messages.Clear();
     await probe.Session.GoBackAsync();
@@ -253,9 +223,8 @@ static async Task TestSessionNavigation(string root)
     Assert(probe.Session.CurrentPath == start && restored.GetProperty("sourceLine").GetInt32() == 12,
         "Back should restore the reading position recorded when leaving.");
 
-    await probe.Session.ResetMapAsync();
-    Assert(probe.Session.HistoryCount == 0 && probe.Last("map-state").GetProperty("nodes").GetArrayLength() == 1,
-        "Resetting the map should restart it at the current document and clear history.");
+    await probe.Session.OpenAsync(appendix);
+    Assert(probe.Session.HistoryCount == 0, "Opening a file directly should start a new history.");
 
     string foldRoot = Path.Combine(root, "proof");
     string entry = WriteDocument(foldRoot, "main.md");
@@ -265,7 +234,7 @@ static async Task TestSessionNavigation(string root)
     await probe.Session.OpenAsync(entry);
     Assert(probe.Last("open-markdown").GetProperty("proofFold").GetProperty("folds").GetArrayLength() == 2,
         "A ProofFold entry should send its fold sources.");
-    await probe.Session.OpenLinkAsync("related.md", sourceDocument: "folds/inner/step.md", order: null, position: null);
+    await probe.Session.OpenLinkAsync("related.md", sourceDocument: "folds/inner/step.md", position: null);
     Assert(probe.Session.CurrentPath == sibling, "Links inside a fold should resolve relative to the fold file.");
 }
 
@@ -277,9 +246,9 @@ static async Task TestSessionReload(string root)
     string other = WriteDocument(root, "other.md");
     var probe = new SessionProbe(entry);
     await probe.Session.ViewerReadyAsync();
-    await probe.Session.OpenLinkAsync("other.md", null, null, null);
+    await probe.Session.OpenLinkAsync("other.md", null, null);
     await probe.Session.GoBackAsync();
-    await probe.Session.OpenLinkAsync("other.md", null, null, null);
+    await probe.Session.OpenLinkAsync("other.md", null, null);
     int history = probe.Session.HistoryCount;
 
     probe.Messages.Clear();
@@ -289,7 +258,7 @@ static async Task TestSessionReload(string root)
     File.AppendAllText(other, "more\n");
     await probe.Session.ReloadAsync();
     Assert(probe.Types().SequenceEqual(["reload-markdown"]) && probe.Session.HistoryCount == history,
-        "A changed document should be re-sent without touching history or the map.");
+        "A changed document should be re-sent without touching history.");
 
     await probe.Session.GoBackAsync();
     probe.Messages.Clear();
@@ -310,24 +279,125 @@ static async Task TestSessionReload(string root)
     Assert(probe.Messages.Count == 0 && probe.Errors.Count == 0, "A deleted document should keep showing its last version.");
 }
 
-static async Task TestSessionUnresolved(string root)
+static async Task TestSessionEditing(string root)
 {
-    string document = WriteDocument(root, "a.md");
+    string document = Path.Combine(root, "edit.md");
+    File.WriteAllBytes(document, [0xEF, 0xBB, 0xBF, .. "# Title\r\nOld\r\n"u8]);
+    string other = WriteDocument(root, "other.md");
     var probe = new SessionProbe(document);
     await probe.Session.ViewerReadyAsync();
-    int contextId = probe.Last("open-markdown").GetProperty("contextId").GetInt32();
+    JsonElement opened = probe.Last("open-markdown");
+    int contextId = opened.GetProperty("contextId").GetInt32();
+    int revision = opened.GetProperty("revision").GetInt32();
 
-    await probe.Session.SetUnresolvedAsync(contextId, true);
-    Assert(probe.Last("document-unresolved-state").GetProperty("unresolved").GetBoolean() &&
-        UnresolvedStateStore.IsUnresolved(document) &&
-        probe.Last("map-state").GetProperty("nodes")[0].GetProperty("unresolved").GetBoolean(),
-        "Marking unresolved should update the marker, the toolbar, and the map.");
+    await probe.Session.SaveAsync(contextId, "# Title\nNew\n", revision);
+    byte[] expected = [0xEF, 0xBB, 0xBF, .. "# Title\r\nNew\r\n"u8];
+    Assert(File.ReadAllBytes(document).SequenceEqual(expected),
+        "Saving should keep the file's byte order mark and CRLF line endings.");
+    JsonElement saved = probe.Last("document-saved");
+    revision = saved.GetProperty("revision").GetInt32();
+    Assert(probe.Prompts.Count == 0 && saved.GetProperty("source").GetString() == "# Title\r\nNew\r\n",
+        "An unconflicted save should not ask and should report the saved text.");
+    Assert(Directory.GetFiles(root, "*.proofmd-save").Length == 0, "Saving should leave no temporary file.");
 
     probe.Messages.Clear();
-    await probe.Session.SetUnresolvedAsync(contextId + 1, false);
-    Assert(probe.Last("document-unresolved-state").GetProperty("unresolved").GetBoolean() &&
-        UnresolvedStateStore.IsUnresolved(document),
-        "A request for another document should be answered with the unchanged state.");
+    await probe.Session.ReloadAsync();
+    Assert(probe.Messages.Count == 0, "ProofMD's own save should not cause a reload.");
+
+    await probe.Session.SaveAsync(contextId + 1, "stale", revision);
+    probe.Session.UpdateDraft(contextId + 1, "stale", revision);
+    Assert(!probe.Session.HasDraft && File.ReadAllText(document).EndsWith("New\r\n"),
+        "Requests for another document should be ignored.");
+
+    File.WriteAllText(document, "# Title\r\nExternal\r\n");
+    await probe.Session.SaveAsync(contextId, "# Title\nMine\n", revision);
+    Assert(probe.Prompts.SequenceEqual(["overwrite edit.md"]) && File.ReadAllText(document).Contains("External"),
+        "A file changed on disk should only be replaced if the user agrees.");
+    await probe.Session.ReloadAsync();
+    probe.OverwriteAnswer = true;
+    await probe.Session.SaveAsync(contextId, "# Title\nMine\n", revision);
+    Assert(probe.Prompts.Count == 2 && File.ReadAllText(document).Contains("Mine"),
+        "A save based on an older revision should ask, and replace the file once allowed.");
+    revision = probe.Last("document-saved").GetProperty("revision").GetInt32();
+
+    probe.Prompts.Clear();
+    probe.Session.UpdateDraft(contextId, "# Title\nDraft\n", revision);
+    await probe.Session.OpenLinkAsync("other.md", null, null);
+    Assert(probe.Prompts.SequenceEqual(["save edit.md"]) && probe.Session.CurrentPath == document && probe.Session.HasDraft,
+        "Cancelling the unsaved-changes prompt should keep the document and its draft.");
+
+    probe.DraftAnswer = DraftChoice.Discard;
+    await probe.Session.OpenLinkAsync("missing.md", null, null);
+    Assert(probe.Session.HasDraft && probe.Session.CurrentPath == document,
+        "Discarding should take effect only once the other document opens.");
+    await probe.Session.OpenLinkAsync("other.md", null, null);
+    Assert(probe.Session.CurrentPath == other && !probe.Session.HasDraft && File.ReadAllText(document).Contains("Mine"),
+        "Discarding should open the other document without saving.");
+
+    probe.DraftAnswer = DraftChoice.Save;
+    contextId = probe.Last("open-markdown").GetProperty("contextId").GetInt32();
+    revision = probe.Last("open-markdown").GetProperty("revision").GetInt32();
+    probe.Session.UpdateDraft(contextId, "# Other\nEdited\n", revision);
+    await probe.Session.GoBackAsync();
+    Assert(probe.Session.CurrentPath == document && File.ReadAllText(other) == "# Other\nEdited\n",
+        "Choosing to save should write the draft before going back.");
+
+    contextId = probe.Last("open-markdown").GetProperty("contextId").GetInt32();
+    revision = probe.Last("open-markdown").GetProperty("revision").GetInt32();
+    probe.Messages.Clear();
+    await probe.Session.CloseEditorAsync(contextId);
+    Assert(probe.Types().SequenceEqual(["editor-closed"]), "An editor without a draft should close at once.");
+    probe.Session.UpdateDraft(contextId, "# Title\nClosing\n", revision);
+    probe.DraftAnswer = DraftChoice.Cancel;
+    probe.Messages.Clear();
+    await probe.Session.CloseEditorAsync(contextId);
+    Assert(probe.Messages.Count == 0 && probe.Session.HasDraft, "Cancelling should keep the editor open.");
+    Assert(!await probe.Session.ResolveDraftAsync(), "Cancelling should keep the window open.");
+    probe.DraftAnswer = DraftChoice.Save;
+    Assert(await probe.Session.ResolveDraftAsync() && !probe.Session.HasDraft && File.ReadAllText(document).Contains("Closing"),
+        "Saving before closing should write the draft.");
+
+    revision = probe.Last("document-saved").GetProperty("revision").GetInt32();
+    File.WriteAllText(document, "# Title\r\nExternal again\r\n");
+    probe.OverwriteAnswer = true;
+    probe.WhileSaving = () => probe.Session.UpdateDraft(contextId, "# Title\nTyped while saving\n", revision);
+    await probe.Session.SaveAsync(contextId, "# Title\nSaved\n", revision);
+    probe.WhileSaving = null;
+    Assert(File.ReadAllText(document).Contains("Saved") && probe.Session.HasDraft,
+        "Text typed while saving should stay unsaved.");
+    probe.Prompts.Clear();
+    Assert(await probe.Session.ResolveDraftAsync() && probe.Prompts.SequenceEqual(["save edit.md"]) &&
+        File.ReadAllText(document).Contains("Typed while saving"),
+        "That text should be based on the saved version, so saving it again should not ask to overwrite.");
+}
+
+static async Task TestSessionMacros(string root)
+{
+    string document = WriteDocument(root, "doc.md");
+    string macros = Path.Combine(root, "profile", "macros.tex");
+    var probe = new SessionProbe(document, macros);
+    await probe.Session.ViewerReadyAsync();
+    Assert(probe.Last("open-markdown").GetProperty("macros").ValueKind == JsonValueKind.Null,
+        "Without a macro file the document should be sent without macros.");
+    int revision = probe.Last("open-markdown").GetProperty("revision").GetInt32();
+
+    Directory.CreateDirectory(Path.GetDirectoryName(macros)!);
+    File.WriteAllText(macros, "\\newcommand{\\eps}{\\varepsilon}\n");
+    probe.Messages.Clear();
+    await probe.Session.ReloadAsync();
+    JsonElement reloaded = probe.Last("reload-markdown");
+    Assert(reloaded.GetProperty("macros").GetString() == "\\newcommand{\\eps}{\\varepsilon}\n" &&
+        reloaded.GetProperty("revision").GetInt32() == revision,
+        "A new macro file should re-send the document with its macros, as the same revision.");
+
+    probe.Messages.Clear();
+    await probe.Session.ReloadAsync();
+    Assert(probe.Messages.Count == 0, "Unchanged macros should not cause a reload.");
+
+    string other = WriteDocument(root, "other.md");
+    await probe.Session.OpenAsync(other);
+    Assert(probe.Last("open-markdown").GetProperty("macros").GetString()!.Contains("\\eps"),
+        "Every opened document should carry the macros.");
 }
 
 static void WriteManifest(string root, string json)
@@ -352,17 +422,34 @@ static void Assert(bool condition, string message)
 /// <summary>Runs a session and records what it posts and reports.</summary>
 internal sealed class SessionProbe
 {
-    public SessionProbe(string? initialPath)
+    public SessionProbe(string? initialPath, string? macrosPath = null)
     {
         Session = new ViewerSession(
             initialPath,
             message => Messages.Add(JsonDocument.Parse(ViewerMessage.Serialize(message)).RootElement.Clone()),
-            Errors.Add);
+            Errors.Add,
+            name =>
+            {
+                Prompts.Add($"save {name}");
+                return DraftAnswer;
+            },
+            name =>
+            {
+                Prompts.Add($"overwrite {name}");
+                WhileSaving?.Invoke();
+                return OverwriteAnswer;
+            },
+            macrosPath);
     }
 
     public ViewerSession Session { get; }
     public List<JsonElement> Messages { get; } = [];
     public List<string> Errors { get; } = [];
+    public List<string> Prompts { get; } = [];
+    public DraftChoice DraftAnswer { get; set; } = DraftChoice.Cancel;
+    public bool OverwriteAnswer { get; set; }
+    /// <summary>Runs inside a save, as page messages handled during it would.</summary>
+    public Action? WhileSaving { get; set; }
 
     public IEnumerable<string?> Types() => Messages.Select(message => message.GetProperty("type").GetString());
 

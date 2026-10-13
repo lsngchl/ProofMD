@@ -18,8 +18,11 @@ let renderGeneration = 0;
 let renderInstance = 0;
 let pendingOpen = null;
 let contextId = null;
-let unresolved = false;
-let unresolvedRequestPending = false;
+// The open document as the host last sent it, and the editor's unsaved text shown instead.
+let current = null;
+let draft = null;
+let shownSource = null;
+let compiledMacros = null;
 let proofFold = null;
 let expandedFoldKeys = new Set();
 const foldLoaders = new WeakMap();
@@ -36,27 +39,63 @@ function loadRenderer() {
 // Rendering --------------------------------------------------------------------------
 
 /** Shows a document the host opened, optionally at a remembered reading position. */
-export function openDocument({ source, name, contextId: nextContextId, unresolved: isUnresolved, restorePosition, proofFold: payload }) {
+export function openDocument({ source, name, contextId: nextContextId, revision, macros, restorePosition, proofFold: payload }) {
   if (typeof source !== "string") return;
   contextId = Number.isInteger(nextContextId) ? nextContextId : null;
-  setUnresolvedState(isUnresolved === true, true);
+  current = { source, name, payload, revision, macros };
+  draft = null;
   pendingOpen = { restorePosition: restorePosition ?? null };
   render(source, name, payload, { reload: false, restorePosition: restorePosition ?? null });
 }
 
-/** Re-renders the open document after it changed on disk, keeping folds and position. */
-export function reloadDocument({ source, name, proofFold: payload }) {
-  if (typeof source !== "string") return;
+/**
+ * Re-renders the open document after it or its folds changed on disk, keeping folds and
+ * position. Unsaved editor text stays on screen; only the folds come from the new version.
+ */
+export function reloadDocument({ source, name, revision, macros, proofFold: payload }) {
+  if (typeof source !== "string" || !current) return;
+  current = { source, name, payload, revision, macros };
+  const shown = draft ?? source;
   // A reload that overtakes an unfinished open replaces it, keeping where it was going.
   if (pendingOpen) {
-    render(source, name, payload, { reload: false, restorePosition: pendingOpen.restorePosition });
+    render(shown, name, payload, { reload: false, restorePosition: pendingOpen.restorePosition });
   } else {
-    render(source, name, payload, { reload: true, restorePosition: currentDocumentPosition() });
+    render(shown, name, payload, { reload: true, restorePosition: currentDocumentPosition() });
   }
+}
+
+/** The open document as the host last sent it, or null when none is open. */
+export function openDocumentState() {
+  return current && Number.isInteger(contextId)
+    ? { contextId, source: current.source, revision: current.revision }
+    : null;
+}
+
+/** Records that the host saved the open document as `source`. */
+export function applySavedDocument({ contextId: savedContextId, source, revision }) {
+  if (!current || savedContextId !== contextId || typeof source !== "string") return false;
+  current = { ...current, source, revision };
+  return true;
+}
+
+/**
+ * Shows unsaved editor text in place of the document, or the document itself again
+ * for null. Resolves once the preview is up to date.
+ */
+export function showDraft(text) {
+  if (!current) return Promise.resolve();
+  draft = text;
+  const source = text ?? current.source;
+  if (source === shownSource) return Promise.resolve();
+  return render(source, current.name, current.payload, {
+    reload: true,
+    restorePosition: currentDocumentPosition(),
+  });
 }
 
 async function render(source, name, payload, { reload, restorePosition }) {
   const generation = ++renderGeneration;
+  shownSource = source;
   if (!reload) {
     setLoading(true);
     await waitForPaint();
@@ -69,6 +108,7 @@ async function render(source, name, payload, { reload, restorePosition }) {
   } catch (error) {
     if (generation !== renderGeneration) return;
     pendingOpen = null;
+    shownSource = null;
     showRenderError(error);
     return;
   }
@@ -86,7 +126,16 @@ async function render(source, name, payload, { reload, restorePosition }) {
   if (restorePosition) restoreDocumentPosition(restorePosition);
 }
 
-function renderInto(source, name, { renderMarkdown, foldLinkTargets }, payload, reload) {
+/** The user's macros compiled for KaTeX, compiled again only when their text changes. */
+function documentMacros({ compileMacros }) {
+  const preamble = typeof current?.macros === "string" ? current.macros : "";
+  if (compiledMacros?.preamble !== preamble) compiledMacros = { preamble, macros: compileMacros(preamble) };
+  return compiledMacros.macros;
+}
+
+function renderInto(source, name, renderer, payload, reload) {
+  const macros = documentMacros(renderer);
+  const renderMarkdown = (text, options) => renderer.renderMarkdown(text, { ...options, macros });
   const nextProofFold = createProofFoldIndex(payload);
   if (!reload || nextProofFold?.entry !== proofFold?.entry) expandedFoldKeys = new Set();
   proofFold = nextProofFold;
@@ -99,20 +148,11 @@ function renderInto(source, name, { renderMarkdown, foldLinkTargets }, payload, 
   elements.preview.innerHTML = renderMarkdown(source, { documentId: entryId, instanceId: ++renderInstance });
   elements.documentName.textContent = name;
 
-  const markdownLinks = enhance(elements.preview, {
+  enhance(elements.preview, {
     documentId: entryId,
     ancestry: entryId ? [entryId] : [],
     keyPrefix: "",
     renderMarkdown,
-  });
-  if (Number.isInteger(contextId)) {
-    post("document-links", {
-      contextId,
-      links: markdownLinks.map((link, order) => ({ href: link.getAttribute("href"), order })),
-    });
-  }
-  markdownLinks.forEach((link, order) => {
-    link.dataset.linkOrder = String(order);
   });
 
   document.title = `${name} — ${product}`;
@@ -120,13 +160,12 @@ function renderInto(source, name, { renderMarkdown, foldLinkTargets }, payload, 
     announce(`${name} opened.`);
     window.scrollTo({ top: 0, behavior: "auto" });
   }
-  onProofFoldMap(proofFold ? buildProofFoldMap(proofFold, source, foldLinkTargets) : null);
+  onProofFoldMap(proofFold ? buildProofFoldMap(proofFold, source, renderer.foldLinkTargets) : null);
   scheduleCollapseControl();
 }
 
-/** Adds link behavior and folds to freshly rendered Markdown; returns its Markdown links. */
+/** Adds link behavior and folds to freshly rendered Markdown. */
 function enhance(container, { documentId, ancestry, keyPrefix, renderMarkdown }) {
-  const markdownLinks = [];
   let foldOrdinal = 0;
   for (const link of container.querySelectorAll("a[href]")) {
     if (documentId) link.dataset.sourceDocument = documentId;
@@ -140,13 +179,10 @@ function enhance(container, { documentId, ancestry, keyPrefix, renderMarkdown })
       continue;
     }
 
-    const kind = linkKind(link.getAttribute("href"));
-    if (kind === "markdown") markdownLinks.push(link);
-    if (kind === "external") appendExternalLinkIcon(link);
+    if (linkKind(link.getAttribute("href")) === "external") appendExternalLinkIcon(link);
   }
 
   scheduleMathTagLayout();
-  return markdownLinks;
 }
 
 function appendExternalLinkIcon(link) {
@@ -362,7 +398,7 @@ export function currentDocumentPosition() {
   return { sourceLine: null, offset: 0, scrollY: Math.max(0, window.scrollY) };
 }
 
-function restoreDocumentPosition(position) {
+export function restoreDocumentPosition(position) {
   if (!Number.isFinite(position?.scrollY) || position.scrollY < 0) return;
 
   let top = position.scrollY;
@@ -376,6 +412,25 @@ function restoreDocumentPosition(position) {
 
   const maximum = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
   window.scrollTo({ top: Math.min(maximum, Math.max(0, top)), behavior: "auto" });
+}
+
+/** Each visible document block's first source line and its top in page coordinates. */
+export function documentBlockTops() {
+  const tops = [];
+  for (const element of documentSourceBlocks()) {
+    const range = sourceRange(element);
+    const bounds = element.getBoundingClientRect();
+    if (range && bounds.height > 0) tops.push({ line: range.startLine, top: bounds.top + window.scrollY });
+  }
+  return tops;
+}
+
+/** The first source line of the document block that contains `node`, if any. */
+export function sourceLineOf(node) {
+  const element = node instanceof Element ? node : node?.parentElement;
+  if (!element || !elements.preview.contains(element)) return null;
+  const block = documentSourceBlocks().find((candidate) => candidate.contains(element));
+  return block ? sourceRange(block)?.startLine ?? null : null;
 }
 
 // States -----------------------------------------------------------------------------
@@ -394,12 +449,14 @@ export function showEmptyState() {
   ++renderGeneration;
   pendingOpen = null;
   contextId = null;
+  current = null;
+  draft = null;
+  shownSource = null;
   proofFold = null;
   expandedFoldKeys = new Set();
   activeFoldForCollapse = null;
   elements.proofFoldCollapseButton.hidden = true;
   elements.brandName.textContent = "ProofMD";
-  setUnresolvedState(false, false);
   elements.preview.replaceChildren();
   elements.documentName.textContent = "No document open";
   document.title = "ProofMD";
@@ -417,24 +474,6 @@ function showRenderError(error) {
   elements.preview.replaceChildren(message);
   setLoading(false);
   announce(error instanceof Error ? error.message : "Rendering failed.");
-}
-
-// Unresolved marker ------------------------------------------------------------------
-
-function setUnresolvedState(isUnresolved, enabled) {
-  unresolved = isUnresolved;
-  unresolvedRequestPending = false;
-  const button = elements.unresolvedButton;
-  button.disabled = !enabled || !Number.isInteger(contextId);
-  button.setAttribute("aria-pressed", String(unresolved));
-  button.title = unresolved ? "Mark this document as resolved" : "Mark this document as unresolved";
-}
-
-/** Applies the host's answer about the open document's unresolved marker. */
-export function applyUnresolvedState(message) {
-  if (message.contextId !== contextId) return;
-  setUnresolvedState(message.unresolved === true, message.enabled !== false);
-  if (typeof message.error === "string" && message.error) announce(message.error);
 }
 
 // Links ------------------------------------------------------------------------------
@@ -468,11 +507,9 @@ function handleLinkClick(event) {
   if (kind === "external") {
     post("open-external-link", { href });
   } else if (kind === "markdown" && primary) {
-    const order = Number(link.dataset.linkOrder);
     post("open-markdown-link", {
       href,
       sourceDocument: link.dataset.sourceDocument ?? null,
-      order: Number.isInteger(order) ? order : null,
       position: currentDocumentPosition(),
     });
   } else if (kind === "other" && primary) {
@@ -485,12 +522,6 @@ export function initDocumentView({ onProofFoldMapChange }) {
   elements.preview.addEventListener("click", handleLinkClick);
   elements.preview.addEventListener("auxclick", handleLinkClick);
   elements.proofFoldCollapseButton.addEventListener("click", collapseActiveFold);
-  elements.unresolvedButton.addEventListener("click", () => {
-    if (unresolvedRequestPending || !Number.isInteger(contextId)) return;
-    unresolvedRequestPending = true;
-    elements.unresolvedButton.disabled = true;
-    post("set-document-unresolved", { contextId, unresolved: !unresolved });
-  });
   window.addEventListener("scroll", scheduleCollapseControl, { passive: true });
   window.addEventListener("resize", () => {
     scheduleCollapseControl();

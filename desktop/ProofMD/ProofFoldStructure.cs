@@ -15,20 +15,17 @@ internal sealed class ProofFoldStructure
     private readonly Dictionary<string, string> _pathsById;
 
     private ProofFoldStructure(
-        string rootDirectory,
         string entryId,
         string foldsDirectory,
         IReadOnlyList<ProofFoldDocument> folds,
         Dictionary<string, string> pathsById)
     {
-        RootDirectory = rootDirectory;
         EntryId = entryId;
         FoldsDirectory = foldsDirectory;
         Folds = folds;
         _pathsById = pathsById;
     }
 
-    public string RootDirectory { get; }
     public string EntryId { get; }
     public string FoldsDirectory { get; }
     public IReadOnlyList<ProofFoldDocument> Folds { get; }
@@ -121,7 +118,7 @@ internal sealed class ProofFoldStructure
             }
         }
 
-        return new ProofFoldStructure(rootDirectory, entryId, foldsDirectory, folds, pathsById);
+        return new ProofFoldStructure(entryId, foldsDirectory, folds, pathsById);
     }
 
     public bool TryResolveDocument(string documentId, out string path)

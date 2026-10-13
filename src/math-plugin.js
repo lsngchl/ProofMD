@@ -27,26 +27,30 @@ export function mathPlugin(md, options = {}) {
     alt: ["paragraph", "reference", "blockquote", "list"],
   });
 
-  md.renderer.rules.proofmd_math_inline = (tokens, index) => {
-    const rendered = renderMath(tokens[index].content, false);
+  md.renderer.rules.proofmd_math_inline = (tokens, index, _options, env) => {
+    const rendered = renderMath(tokens[index].content, false, env);
     return `<span class="math-inline">${rendered}</span>`;
   };
 
-  md.renderer.rules.proofmd_math_display_inline = (tokens, index) => {
-    const rendered = renderMath(tokens[index].content, true);
+  md.renderer.rules.proofmd_math_display_inline = (tokens, index, _options, env) => {
+    const rendered = renderMath(tokens[index].content, true, env);
     return `<span class="math-display">${rendered}</span>`;
   };
 
-  md.renderer.rules.proofmd_math_block = (tokens, index) => {
-    const rendered = renderMath(tokens[index].content, true);
+  md.renderer.rules.proofmd_math_block = (tokens, index, _options, env) => {
+    const rendered = renderMath(tokens[index].content, true, env);
     const attributes = md.renderer.renderAttrs(tokens[index]);
     return `<div class="math-display"${attributes}>${rendered}</div>\n`;
   };
 
-  function renderMath(source, displayMode) {
+  // With `env.macros`, every expression of one render shares it, and definitions made
+  // in one expression stay in effect for the later ones.
+  function renderMath(source, displayMode, env) {
+    const macros = env?.macros;
     try {
       return engine.renderToString(source, {
         ...katexOptions,
+        ...(macros ? { macros, globalGroup: true } : {}),
         displayMode,
         throwOnError: false,
         trust: false,

@@ -21,8 +21,6 @@ internal readonly record struct DocumentPosition(int? SourceLine, double Offset,
 
 internal readonly record struct DocumentHistoryEntry(string Path, DocumentPosition? Position);
 
-internal sealed record LinkOrder(string? Href, int Order);
-
 /// <summary>Any message the viewer page posts; each type uses a subset of the fields.</summary>
 internal sealed class ViewerMessage
 {
@@ -31,12 +29,11 @@ internal sealed class ViewerMessage
     public string? Type { get; init; }
     public string? Href { get; init; }
     public string? SourceDocument { get; init; }
-    public int? Order { get; init; }
     public DocumentPosition? Position { get; init; }
-    public string? Id { get; init; }
     public int? ContextId { get; init; }
-    public bool? Unresolved { get; init; }
-    public List<LinkOrder>? Links { get; init; }
+    public string? Source { get; init; }
+    public int? Revision { get; init; }
+    public bool? Open { get; init; }
 
     public DocumentPosition? ValidPosition => Position is { IsValid: true } position ? position : null;
 

@@ -1,15 +1,5 @@
-const DEFAULT_LAYOUT = Object.freeze({
-  nodeWidth: 220,
-  nodeHeight: 72,
-  horizontalStep: 300,
-  verticalStep: 104,
-  paddingX: 60,
-  paddingY: 48,
-  minimumWidth: 960,
-  minimumHeight: 620,
-});
-
-export const PROOF_FOLD_MAP_GEOMETRY = Object.freeze({
+/** The fold map is a tree drawn down the page: compact across, spacious down. */
+export const MAP_GEOMETRY = Object.freeze({
   nodeWidth: 56,
   nodeHeight: 56,
   horizontalStep: 84,
@@ -18,14 +8,9 @@ export const PROOF_FOLD_MAP_GEOMETRY = Object.freeze({
   paddingY: 44,
   minimumWidth: 640,
   minimumHeight: 620,
-  orientation: "vertical",
 });
 
 const DEFAULT_MAXIMUM_UNFOLDED_NODES = 50_000;
-
-function normalizedOptions(options) {
-  return { ...DEFAULT_LAYOUT, ...options };
-}
 
 function nodeOrder(node, fallback) {
   return Number.isFinite(node.order) ? node.order : fallback;
@@ -35,11 +20,11 @@ function edgeOrder(edge, fallback) {
   return Number.isFinite(edge?.order) ? edge.order : fallback;
 }
 
-function occurrenceKey(documentPath) {
-  return JSON.stringify(documentPath);
-}
-
-export function unfoldExplorationMap(nodes, edges, root, options = {}) {
+/**
+ * Turns a graph whose nodes can be reached along several paths (a fold linked from two
+ * places) into a tree with one occurrence per path, each carrying its `documentPath`.
+ */
+export function unfoldMap(nodes, edges, root, options = {}) {
   const maximumNodeCount =
     Number.isInteger(options.maximumNodeCount) && options.maximumNodeCount > 0
       ? options.maximumNodeCount
@@ -96,7 +81,6 @@ export function unfoldExplorationMap(nodes, edges, root, options = {}) {
       id: occurrenceId,
       documentId,
       documentPath,
-      occurrenceKey: occurrenceKey(documentPath),
     });
     representedDocuments.add(documentId);
     return occurrenceId;
@@ -168,109 +152,12 @@ export function unfoldExplorationMap(nodes, edges, root, options = {}) {
   };
 }
 
-export function focusExplorationMap(
-  unfoldedMap,
-  currentDocumentId,
-  preferredDocumentPath = null,
-  expandedOccurrenceKeys = new Set(),
-) {
-  if (!unfoldedMap?.root || unfoldedMap.nodes.length === 0) {
-    return {
-      nodes: [],
-      edges: [],
-      root: null,
-      currentOccurrenceId: null,
-      currentDocumentPath: null,
-      truncated: unfoldedMap?.truncated === true,
-    };
-  }
-
-  const nodeById = new Map(unfoldedMap.nodes.map((node) => [node.id, node]));
-  const outgoing = new Map(unfoldedMap.nodes.map((node) => [node.id, []]));
-  const parentById = new Map();
-  for (const edge of unfoldedMap.edges) {
-    if (!nodeById.has(edge.from) || !nodeById.has(edge.to)) continue;
-    outgoing.get(edge.from).push(edge);
-    parentById.set(edge.to, edge.from);
-  }
-
-  const preferredKey = Array.isArray(preferredDocumentPath)
-    ? occurrenceKey(preferredDocumentPath)
-    : null;
-  let currentOccurrence =
-    unfoldedMap.nodes.find(
-      (node) =>
-        node.documentId === currentDocumentId &&
-        preferredKey !== null &&
-        node.occurrenceKey === preferredKey,
-    ) ??
-    unfoldedMap.nodes
-      .filter((node) => node.documentId === currentDocumentId)
-      .sort(
-        (a, b) =>
-          a.documentPath.length - b.documentPath.length ||
-          a.id.localeCompare(b.id),
-      )[0] ??
-    nodeById.get(unfoldedMap.root);
-
-  const automaticallyVisible = new Set([unfoldedMap.root]);
-  const rootChildEdges = outgoing.get(unfoldedMap.root) ?? [];
-  for (const edge of rootChildEdges) automaticallyVisible.add(edge.to);
-
-  if (currentOccurrence) {
-    let occurrenceId = currentOccurrence.id;
-    while (occurrenceId) {
-      automaticallyVisible.add(occurrenceId);
-      occurrenceId = parentById.get(occurrenceId) ?? null;
-    }
-    for (const edge of outgoing.get(currentOccurrence.id) ?? []) {
-      automaticallyVisible.add(edge.to);
-    }
-  }
-
-  const visible = new Set(automaticallyVisible);
-  let added;
-  do {
-    added = false;
-    for (const occurrenceId of [...visible]) {
-      const node = nodeById.get(occurrenceId);
-      if (!node || !expandedOccurrenceKeys.has(node.occurrenceKey)) continue;
-      for (const edge of outgoing.get(occurrenceId) ?? []) {
-        if (!visible.has(edge.to)) {
-          visible.add(edge.to);
-          added = true;
-        }
-      }
-    }
-  } while (added);
-
-  const focusedNodes = unfoldedMap.nodes
-    .filter((node) => visible.has(node.id))
-    .map((node) => {
-      const childEdges = outgoing.get(node.id) ?? [];
-      return {
-        ...node,
-        hiddenChildCount: childEdges.filter((edge) => !visible.has(edge.to)).length,
-        manuallyExpanded: expandedOccurrenceKeys.has(node.occurrenceKey),
-      };
-    });
-  const focusedEdges = unfoldedMap.edges.filter(
-    (edge) => visible.has(edge.from) && visible.has(edge.to),
-  );
-
-  return {
-    nodes: focusedNodes,
-    edges: focusedEdges,
-    root: unfoldedMap.root,
-    currentOccurrenceId: currentOccurrence?.id ?? null,
-    currentDocumentPath: currentOccurrence?.documentPath ?? null,
-    truncated: unfoldedMap.truncated,
-  };
-}
-
-export function layoutExplorationMap(nodes, edges, root, options = {}) {
-  const settings = normalizedOptions(options);
-  const isVertical = settings.orientation === "vertical";
+/**
+ * Places a tree down the page: each node one step below its parent, and each parent
+ * centered over its children, which keep their link order from left to right.
+ */
+export function layoutMap(nodes, edges, root, geometry = MAP_GEOMETRY) {
+  const settings = { ...MAP_GEOMETRY, ...geometry };
   const orderedNodes = [];
   const nodeById = new Map();
 
@@ -358,14 +245,14 @@ export function layoutExplorationMap(nodes, edges, root, options = {}) {
       return a.order - b.order;
     });
   const subtreeRanges = new Map();
-  let nextLeafRow = 0;
+  let nextLeafColumn = 0;
 
   function placeSubtree(nodeId) {
     const childIds = children.get(nodeId);
     if (childIds.length === 0) {
-      const range = { first: nextLeafRow, last: nextLeafRow };
+      const range = { first: nextLeafColumn, last: nextLeafColumn };
       subtreeRanges.set(nodeId, range);
-      nextLeafRow += 1;
+      nextLeafColumn += 1;
       return range;
     }
 
@@ -381,109 +268,44 @@ export function layoutExplorationMap(nodes, edges, root, options = {}) {
   }
 
   for (const [index, componentRoot] of componentRoots.entries()) {
-    if (index > 0) nextLeafRow += 1;
+    if (index > 0) nextLeafColumn += 1;
     placeSubtree(componentRoot.id);
   }
 
-  const leafStep = isVertical
-    ? settings.horizontalStep
-    : settings.verticalStep;
-  const leafSize = isVertical ? settings.nodeWidth : settings.nodeHeight;
-  const crossContentSize = Math.max(0, nextLeafRow - 1) * leafStep + leafSize;
-  const crossOffset = Math.max(
-    isVertical ? settings.paddingX : settings.paddingY,
-    ((isVertical ? settings.minimumWidth : settings.minimumHeight) -
-      crossContentSize) /
-      2,
-  );
+  const contentWidth = Math.max(0, nextLeafColumn - 1) * settings.horizontalStep + settings.nodeWidth;
+  const offsetX = Math.max(settings.paddingX, (settings.minimumWidth - contentWidth) / 2);
   const positions = new Map();
   let maximumDepth = 0;
 
   for (const node of orderedNodes) {
     const depth = depths.get(node.id);
     const range = subtreeRanges.get(node.id);
-    const centerRow = (range.first + range.last) / 2;
     maximumDepth = Math.max(maximumDepth, depth);
     positions.set(node.id, {
-      x: isVertical
-        ? crossOffset + centerRow * settings.horizontalStep
-        : settings.paddingX + depth * settings.horizontalStep,
-      y: isVertical
-        ? settings.paddingY + depth * settings.verticalStep
-        : crossOffset + centerRow * settings.verticalStep,
+      x: offsetX + ((range.first + range.last) / 2) * settings.horizontalStep,
+      y: settings.paddingY + depth * settings.verticalStep,
       depth,
     });
   }
 
   return {
     positions,
-    width: isVertical
-      ? Math.max(settings.minimumWidth, crossContentSize + settings.paddingX * 2)
-      : Math.max(
-          settings.minimumWidth,
-          settings.paddingX * 2 +
-            maximumDepth * settings.horizontalStep +
-            settings.nodeWidth,
-        ),
-    height: isVertical
-      ? Math.max(
-          settings.minimumHeight,
-          settings.paddingY * 2 +
-            maximumDepth * settings.verticalStep +
-            settings.nodeHeight,
-        )
-      : Math.max(settings.minimumHeight, crossContentSize + settings.paddingY * 2),
+    width: Math.max(settings.minimumWidth, contentWidth + settings.paddingX * 2),
+    height: Math.max(
+      settings.minimumHeight,
+      settings.paddingY * 2 + maximumDepth * settings.verticalStep + settings.nodeHeight,
+    ),
   };
 }
 
-function distributedOffset(index, count, nodeSize) {
-  if (count <= 1) return 0;
-  const span = Math.min(nodeSize - 24, (count - 1) * 12);
-  return -span / 2 + (span * index) / (count - 1);
-}
-
-export function routeExplorationMapEdges(edges, layout, options = {}) {
-  const settings = normalizedOptions(options);
-  const isVertical = settings.orientation === "vertical";
-  const validEdges = edges.filter(
-    (edge) => layout.positions.has(edge?.from) && layout.positions.has(edge?.to),
-  );
-  const outgoing = new Map();
-  const incoming = new Map();
-
-  for (const edge of validEdges) {
-    if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
-    if (!incoming.has(edge.to)) incoming.set(edge.to, []);
-    outgoing.get(edge.from).push(edge);
-    incoming.get(edge.to).push(edge);
-  }
-
-  for (const sourceEdges of outgoing.values()) {
-    sourceEdges.sort((a, b) => {
-      const aPosition = layout.positions.get(a.to);
-      const bPosition = layout.positions.get(b.to);
-      return isVertical
-        ? aPosition.x - bPosition.x || aPosition.y - bPosition.y
-        : aPosition.y - bPosition.y || aPosition.x - bPosition.x;
-    });
-  }
-  for (const targetEdges of incoming.values()) {
-    targetEdges.sort((a, b) => {
-      const aPosition = layout.positions.get(a.from);
-      const bPosition = layout.positions.get(b.from);
-      return isVertical
-        ? aPosition.x - bPosition.x || aPosition.y - bPosition.y
-        : aPosition.y - bPosition.y || aPosition.x - bPosition.x;
-    });
-  }
-
-  return validEdges.map((edge) => {
-    const source = layout.positions.get(edge.from);
-    const target = layout.positions.get(edge.to);
-    const sourceEdges = outgoing.get(edge.from);
-    const targetEdges = incoming.get(edge.to);
-    if (isVertical) {
-      // Vertical maps draw orthogonal branches from the bottom of the parent.
+/** Draws each edge as an orthogonal branch from the bottom of the parent to the top of the child. */
+export function routeMapEdges(edges, layout, geometry = MAP_GEOMETRY) {
+  const settings = { ...MAP_GEOMETRY, ...geometry };
+  return edges
+    .filter((edge) => layout.positions.has(edge?.from) && layout.positions.has(edge?.to))
+    .map((edge) => {
+      const source = layout.positions.get(edge.from);
+      const target = layout.positions.get(edge.to);
       const sourceX = source.x + settings.nodeWidth / 2;
       const targetX = target.x + settings.nodeWidth / 2;
       const isForward = target.y > source.y;
@@ -499,28 +321,5 @@ export function routeExplorationMapEdges(edges, layout, options = {}) {
         targetY,
         path: `M ${sourceX} ${sourceY} V ${branchY} H ${targetX} V ${targetY}`,
       };
-    }
-
-    const sourceY =
-      source.y +
-      settings.nodeHeight / 2 +
-      distributedOffset(sourceEdges.indexOf(edge), sourceEdges.length, settings.nodeHeight);
-    const targetY =
-      target.y +
-      settings.nodeHeight / 2 +
-      distributedOffset(targetEdges.indexOf(edge), targetEdges.length, settings.nodeHeight);
-    const isForward = target.x > source.x;
-    const sourceX = isForward ? source.x + settings.nodeWidth : source.x;
-    const targetX = isForward ? target.x : target.x + settings.nodeWidth;
-    const curve = Math.max(54, Math.abs(targetX - sourceX) * 0.45);
-    const firstControlX = isForward ? sourceX + curve : sourceX - curve;
-    const secondControlX = isForward ? targetX - curve : targetX + curve;
-
-    return {
-      edge,
-      sourceY,
-      targetY,
-      path: `M ${sourceX} ${sourceY} C ${firstControlX} ${sourceY}, ${secondControlX} ${targetY}, ${targetX} ${targetY}`,
-    };
-  });
+    });
 }

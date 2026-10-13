@@ -1,15 +1,23 @@
 import "./styles.css";
 import "katex/dist/katex.min.css";
 import {
-  applyUnresolvedState,
-  currentDocumentPosition,
   initDocumentView,
   openDocument,
   reloadDocument,
   revealFoldPath,
   showEmptyState,
 } from "./document-view.js";
-import { closeMap, initMapView, isMapOpen, setExplorationMap, setProofFoldMap, toggleMap } from "./map-view.js";
+import {
+  editorClosedByHost,
+  editorDocumentClosed,
+  editorDocumentOpened,
+  editorDocumentReloaded,
+  editorDocumentSaved,
+  initEditorView,
+  saveEditor,
+  toggleEditor,
+} from "./editor-view.js";
+import { closeMap, initMapView, isMapOpen, setProofFoldMap, toggleMap } from "./map-view.js";
 import { elements, host, post, waitForPaint } from "./ui.js";
 
 const THEME_STORAGE_KEY = "proofmd-theme";
@@ -38,9 +46,11 @@ function isEditable(target) {
 }
 
 function handleKey(event) {
-  // Other Ctrl shortcuts (find, copy, print) belong to the WebView.
-  if (elements.mapResetDialog.open || (event.ctrlKey && event.key.toLowerCase() !== "o")) return;
-  const plain = !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey;
+  if (event.ctrlKey) {
+    handleCtrlKey(event);
+    return;
+  }
+  const plain = !event.repeat && !event.metaKey && !event.altKey;
 
   if (event.key === "Escape" && !elements.keyGuidePanel.hidden) {
     event.preventDefault();
@@ -57,9 +67,22 @@ function handleKey(event) {
     event.preventDefault();
     closeMap();
     post("go-back");
-  } else if (event.ctrlKey && event.key.toLowerCase() === "o") {
+  }
+}
+
+// Other Ctrl shortcuts (find, copy, paste, undo, print) belong to the WebView.
+function handleCtrlKey(event) {
+  if (event.altKey || event.metaKey) return;
+  const key = event.key.toLowerCase();
+  if (key === "o") {
     event.preventDefault();
     post("open-file-dialog");
+  } else if (key === "e") {
+    event.preventDefault();
+    if (!event.repeat) toggleEditor();
+  } else if (key === "s") {
+    event.preventDefault();
+    saveEditor();
   }
 }
 
@@ -69,7 +92,8 @@ function setDropOverlay(visible) {
 }
 
 initDocumentView({ onProofFoldMapChange: setProofFoldMap });
-initMapView({ currentPosition: currentDocumentPosition, revealFoldPath });
+initMapView({ revealFoldPath });
+initEditorView();
 applyTheme(initialTheme());
 
 elements.themeButton.addEventListener("click", () => {
@@ -80,6 +104,10 @@ elements.themeButton.addEventListener("click", () => {
 elements.openButton.addEventListener("click", () => post("open-file-dialog"));
 elements.keyGuideButton.addEventListener("click", () => setKeyGuideOpen(elements.keyGuidePanel.hidden));
 elements.keyGuideCloseButton.addEventListener("click", () => setKeyGuideOpen(false));
+elements.macrosButton.addEventListener("click", () => {
+  setKeyGuideOpen(false);
+  post("open-macros-file");
+});
 document.addEventListener("click", (event) => {
   if (!elements.keyGuidePanel.hidden &&
       !elements.keyGuidePanel.contains(event.target) &&
@@ -89,8 +117,11 @@ document.addEventListener("click", (event) => {
 });
 document.addEventListener("keydown", handleKey);
 
+// Only dragged files open documents; dragged text belongs to the editor.
+const isFileDrag = (event) => event.dataTransfer?.types.includes("Files") === true;
 for (const eventName of ["dragenter", "dragover"]) {
   window.addEventListener(eventName, (event) => {
+    if (!isFileDrag(event)) return;
     event.preventDefault();
     setDropOverlay(true);
   });
@@ -99,6 +130,7 @@ window.addEventListener("dragleave", (event) => {
   if (event.relatedTarget === null) setDropOverlay(false);
 });
 window.addEventListener("drop", (event) => {
+  if (!isFileDrag(event)) return;
   event.preventDefault();
   setDropOverlay(false);
   const file = event.dataTransfer?.files?.[0];
@@ -109,18 +141,21 @@ host.addEventListener("message", async ({ data: message }) => {
   switch (message?.type) {
     case "open-markdown":
       openDocument(message);
+      editorDocumentOpened(message);
       break;
     case "reload-markdown":
       reloadDocument(message);
+      editorDocumentReloaded(message);
+      break;
+    case "document-saved":
+      editorDocumentSaved(message);
+      break;
+    case "editor-closed":
+      editorClosedByHost(message);
       break;
     case "show-empty-state":
       showEmptyState();
-      break;
-    case "map-state":
-      setExplorationMap(message);
-      break;
-    case "document-unresolved-state":
-      applyUnresolvedState(message);
+      editorDocumentClosed();
       break;
     case "host-window-visible":
       await waitForPaint();

@@ -19,25 +19,33 @@ Host (`desktop/ProofMD/`):
   `NavigationPolicy` (the viewer page is the only page ever shown; web and mail
   links go to the system), filters the context menu, and hands every page
   message to the session after WebView2's callback returns.
-- `ViewerSession.cs`: the open document, back history, and exploration map,
+- `ViewerSession.cs`: the open document, back history, and unsaved editor text,
   with no window dependency. Operations run one at a time and change state only
   after all reads succeed. Test new host behavior here.
 - `MarkdownPaths.cs`: link resolution and `Canonicalize`, which gives every
   document its on-disk casing so the viewer can compare ids exactly.
 - `ProofFoldStructure.cs` loads the manifest and fold sources only.
-  `DocumentWatcher.cs` reports file changes.
+  `DocumentWatcher.cs` reports file changes. `DocumentFile.cs` reads documents
+  and saves edited text.
+- Saving writes only the session's current document; the viewer sends text, never
+  a path. Unsaved editor text (`editor-draft`) is held by the session, which asks
+  before anything would drop it.
 
 Viewer (`src/`):
 
 - `main.js` (startup, keys, host messages), `document-view.js` (rendering,
-  folds, link clicks, reading position), `map-view.js`, and `ui.js` (elements,
-  host bridge).
+  folds, link clicks, reading position), `editor-view.js` (the source editor, a
+  plain textarea), `map-view.js`, and `ui.js` (elements, host bridge).
 - `renderer.js` builds the markdown-it pipeline from the plugins in `src/`.
   The ProofFold map is derived in the viewer from the same parse
   (`foldLinkTargets` and `buildProofFoldMap`), so the map and the rendered folds
   cannot disagree. Do not add a second fold-link parser in the host.
 - Pure logic lives in modules without DOM access (`links.js`, `position.js`,
-  `proof-fold.js`, `map-layout.js`, the plugins) and is covered by `test/*.test.js`.
+  `editor-text.js`, `scroll-sync.js`, `macros.js`, `proof-fold.js`,
+  `map-layout.js`, the plugins) and is covered by `test/*.test.js`.
+- The user's macro file (`UserProfile.MacrosPath`) travels with every document
+  as `macros`; `renderer.compileMacros` turns it into KaTeX macros, and each
+  render gets its own copy.
 - Messages are JSON objects with a `type`. A new type needs both
   `MainForm.HandleMessageAsync` and the handler in `main.js`.
 - To check the UI without the host, serve `dist-desktop/` with a script that

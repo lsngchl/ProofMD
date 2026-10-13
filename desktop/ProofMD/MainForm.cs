@@ -8,9 +8,8 @@ internal sealed class MainForm : Form
 {
     private const string ViewerEntryUri = "https://proofmd.example/index.html";
     private const int ReloadDebounceMilliseconds = 250;
-    private const int UnresolvedDebounceMilliseconds = 150;
     private const int ViewerStartTimeoutMilliseconds = 8000;
-    private static readonly HashSet<string> ContextMenuItems = ["copy", "selectAll", "print"];
+    private static readonly HashSet<string> ContextMenuItems = ["undo", "redo", "cut", "copy", "paste", "selectAll", "print"];
     private const int WsExToolWindow = 0x00000080;
     private const int WsExNoActivate = 0x08000000;
 
@@ -21,11 +20,13 @@ internal sealed class MainForm : Form
     private readonly WebView2 _webView;
     private readonly ViewerSession _session;
     private readonly System.Windows.Forms.Timer _reloadTimer = new() { Interval = ReloadDebounceMilliseconds };
-    private readonly System.Windows.Forms.Timer _unresolvedTimer = new() { Interval = UnresolvedDebounceMilliseconds };
     private readonly System.Windows.Forms.Timer _viewerStartTimer = new() { Interval = ViewerStartTimeoutMilliseconds };
     private DocumentWatcher? _watcher;
+    private FileSystemWatcher? _macrosWatcher;
     private bool _viewerLoaded;
     private bool _windowRevealed;
+    private bool _closeConfirmed;
+    private Rectangle? _boundsBeforeEditor;
 
     public MainForm(string? markdownPath)
     {
@@ -47,17 +48,14 @@ internal sealed class MainForm : Form
         _webView = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
         Controls.Add(_webView);
 
-        _session = new ViewerSession(markdownPath, PostToViewer, ShowError);
+        _session = new ViewerSession(
+            markdownPath, PostToViewer, ShowError, AskToSaveDraft, AskToOverwrite, UserProfile.MacrosPath);
+        WatchMacros();
         _session.DocumentChanged += ConfigureWatcher;
         _reloadTimer.Tick += async (_, _) =>
         {
             _reloadTimer.Stop();
             await _session.ReloadAsync();
-        };
-        _unresolvedTimer.Tick += async (_, _) =>
-        {
-            _unresolvedTimer.Stop();
-            await _session.RefreshUnresolvedAsync();
         };
         _viewerStartTimer.Tick += (_, _) =>
         {
@@ -217,28 +215,84 @@ internal sealed class MainForm : Form
                 }
                 break;
             case "open-markdown-link":
-                await _session.OpenLinkAsync(message.Href, message.SourceDocument, message.Order, message.ValidPosition);
+                await _session.OpenLinkAsync(message.Href, message.SourceDocument, message.ValidPosition);
                 break;
             case "open-external-link":
                 if (message.Href is not null) OpenExternally(message.Href);
                 break;
-            case "document-links":
-                await _session.UpdateLinkOrdersAsync(message.ContextId, message.Links);
-                break;
-            case "open-map-node":
-                await _session.OpenMapNodeAsync(message.Id, message.ValidPosition);
-                break;
             case "go-back":
                 await _session.GoBackAsync();
                 break;
-            case "reset-map":
-                await _session.ResetMapAsync();
+            case "editor-draft":
+                _session.UpdateDraft(message.ContextId, message.Source, message.Revision);
                 break;
-            case "set-document-unresolved":
-                await _session.SetUnresolvedAsync(message.ContextId, message.Unresolved);
+            case "save-document":
+                await _session.SaveAsync(message.ContextId, message.Source, message.Revision);
+                break;
+            case "close-editor":
+                await _session.CloseEditorAsync(message.ContextId);
+                break;
+            case "editor-visibility":
+                if (message.Open is bool open) SetEditorWidth(open);
+                break;
+            case "open-macros-file":
+                OpenMacrosFile();
                 break;
         }
     }
+
+    /// <summary>
+    /// Widens the window by its page width while the editor is open, so the document keeps
+    /// its width beside the editor, as far as the screen allows; narrows it again after.
+    /// A maximized window keeps its size and the two share it.
+    /// </summary>
+    private void SetEditorWidth(bool open)
+    {
+        if (Offscreen) return;
+        if (open)
+        {
+            if (_boundsBeforeEditor is not null || WindowState != FormWindowState.Normal) return;
+            Rectangle area = Screen.FromControl(this).WorkingArea;
+            Rectangle before = Bounds;
+            int width = Math.Min(before.Width + ClientSize.Width, area.Width);
+            if (width <= before.Width) return;
+            int left = Math.Max(area.Left, Math.Min(before.Left, area.Right - width));
+            _boundsBeforeEditor = before;
+            Bounds = new Rectangle(left, before.Top, width, before.Height);
+        }
+        else if (_boundsBeforeEditor is not null)
+        {
+            Rectangle bounds = BoundsWithoutEditor();
+            _boundsBeforeEditor = null;
+            if (WindowState == FormWindowState.Normal) Bounds = bounds;
+        }
+    }
+
+    /// <summary>The window's normal bounds as they would be without the editor's extra width.</summary>
+    private Rectangle BoundsWithoutEditor()
+    {
+        Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        return _boundsBeforeEditor is Rectangle before
+            ? new Rectangle(before.Left, bounds.Top, before.Width, bounds.Height)
+            : bounds;
+    }
+
+    private DraftChoice AskToSaveDraft(string name) =>
+        MessageBox.Show(this, $"Save changes to {name}?", "ProofMD", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning) switch
+        {
+            DialogResult.Yes => DraftChoice.Save,
+            DialogResult.No => DraftChoice.Discard,
+            _ => DraftChoice.Cancel,
+        };
+
+    private bool AskToOverwrite(string name) =>
+        MessageBox.Show(
+            this,
+            $"{name} changed on disk after you started editing.\n\nReplace it with your version?",
+            "ProofMD",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
     private string? ChooseMarkdownFile()
     {
@@ -274,7 +328,55 @@ internal sealed class MainForm : Form
 
         _watcher = new DocumentWatcher(_session.CurrentPath, _session.ProofFold?.FoldsDirectory);
         _watcher.ContentChanged += () => RestartOnUiThread(_reloadTimer);
-        _watcher.UnresolvedChanged += () => RestartOnUiThread(_unresolvedTimer);
+    }
+
+    /// <summary>A change to the macro file re-renders the open document like a change to it.</summary>
+    private void WatchMacros()
+    {
+        try
+        {
+            Directory.CreateDirectory(UserProfile.DirectoryPath);
+            _macrosWatcher = new FileSystemWatcher(UserProfile.DirectoryPath, Path.GetFileName(UserProfile.MacrosPath))
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime,
+            };
+            _macrosWatcher.Changed += (_, _) => RestartOnUiThread(_reloadTimer);
+            _macrosWatcher.Created += (_, _) => RestartOnUiThread(_reloadTimer);
+            _macrosWatcher.Deleted += (_, _) => RestartOnUiThread(_reloadTimer);
+            _macrosWatcher.Renamed += (_, _) => RestartOnUiThread(_reloadTimer);
+            _macrosWatcher.EnableRaisingEvents = true;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Trace.TraceWarning("ProofMD cannot watch its macro file: {0}", exception.Message);
+        }
+    }
+
+    private const string MacrosTemplate = """
+        % ProofMD math macros. Definitions here apply to every document and are
+        % re-read when this file is saved. ProofMD reads \newcommand, \renewcommand,
+        % \providecommand, \def, and \DeclareMathOperator; other lines are ignored.
+        %
+        % \newcommand{\eps}{\varepsilon}
+        % \DeclareMathOperator{\supp}{supp}
+
+        """;
+
+    /// <summary>Opens the macro file in Notepad, creating it with examples the first time.</summary>
+    private void OpenMacrosFile()
+    {
+        try
+        {
+            Directory.CreateDirectory(UserProfile.DirectoryPath);
+            if (!File.Exists(UserProfile.MacrosPath)) File.WriteAllText(UserProfile.MacrosPath, MacrosTemplate);
+            Process.Start(new ProcessStartInfo("notepad.exe") { ArgumentList = { UserProfile.MacrosPath } });
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            ShowError($"The macro file could not be opened:\n{UserProfile.MacrosPath}\n\n{exception.Message}");
+        }
     }
 
     private void RestartOnUiThread(System.Windows.Forms.Timer timer)
@@ -374,14 +476,26 @@ internal sealed class MainForm : Form
 
     private void OnFormClosing(object? sender, FormClosingEventArgs eventArgs)
     {
+        // Unsaved edits are settled first, after page messages already received have been
+        // handled; the window closes again once they are.
+        if (!_closeConfirmed && _viewerLoaded)
+        {
+            eventArgs.Cancel = true;
+            BeginInvoke(async () =>
+            {
+                if (!await _session.ResolveDraftAsync()) return;
+                _closeConfirmed = true;
+                Close();
+            });
+            return;
+        }
+
         _watcher?.Dispose();
+        _macrosWatcher?.Dispose();
         _reloadTimer.Dispose();
-        _unresolvedTimer.Dispose();
         _viewerStartTimer.Dispose();
         if (Offscreen) return;
-        WindowStateStore.Save(
-            WindowState == FormWindowState.Normal ? Bounds : RestoreBounds,
-            maximized: WindowState == FormWindowState.Maximized);
+        WindowStateStore.Save(BoundsWithoutEditor(), maximized: WindowState == FormWindowState.Maximized);
     }
 
     protected override bool ShowWithoutActivation => Offscreen;

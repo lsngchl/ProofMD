@@ -16,19 +16,49 @@ the file changes on disk.
   for links like `[Limits](#limits)`
 - Relative links to other Markdown files open in the same window, and
   Backspace returns to the previous document at the same reading position
-- An exploration map of the documents reached by following links
 - ProofFold documents, whose folded passages expand in place (see below)
-- Per-document "Unresolved" markers, shown on the map
+- A side-by-side source editor for the open document (see below)
+- Your own LaTeX macros, such as `\eps` or `\supp`, in every document
 - Light and dark themes, and print styles
 
 ## Keyboard
 
 | Key | Action |
 |---|---|
-| `M` | Open or close the map |
+| `M` | Open or close the fold map of a ProofFold document |
 | `Backspace` or `,` | Return to the previous document |
-| `Esc` | Close the map or the keyboard guide |
+| `Esc` | Close the fold map or the keyboard guide |
 | `Ctrl+O` | Open a Markdown file |
+| `Ctrl+E` | Open or close the source editor |
+| `Ctrl+S` | Save the source |
+
+## Editing
+
+ProofMD stays a viewer until **Edit** (`Ctrl+E`) opens the open document's
+source on the left. The window widens by its own width for the editor, as far as
+the screen allows, and narrows again when the editor closes. The document on the
+right follows the text as you type, the two sides scroll together, and
+double-clicking a block of the document moves the cursor to its source. `Ctrl+S` saves, keeping the file's line endings and UTF-8
+byte order mark. Before unsaved edits would be lost (closing the editor or the
+window, or opening another document) ProofMD asks whether to save them, and it
+asks before replacing a file that changed on disk while you were editing. In a
+ProofFold document the editor edits the entry file; folds are edited elsewhere.
+
+## Math macros
+
+Commands you define once apply to every document. **Keys → Edit math macros**
+opens `%LOCALAPPDATA%\ProofMD\macros.tex` in Notepad, creating it with examples
+the first time:
+
+```latex
+\newcommand{\eps}{\varepsilon}
+\DeclareMathOperator{\supp}{supp}
+```
+
+ProofMD reads `\newcommand`, `\renewcommand`, `\providecommand`, `\def`, and
+`\DeclareMathOperator` and ignores everything else, so a paper's preamble can be
+pasted as it is. Saving the file re-renders the open document. A `\newcommand`
+written in a document's own math applies to the rest of that document.
 
 ## ProofFold documents
 
@@ -45,12 +75,6 @@ selecting a fold there opens it and the folds that contain it. HTML comments
 such as `<!-- to do -->` are hidden. `foldsDirectory` defaults to `folds`. If
 the manifest is missing or invalid, the file opens as ordinary Markdown.
 `DocumentFormats/ProofFold/` contains a template and the authoring rules.
-
-## Unresolved markers
-
-The **Unresolved** button marks the current document as not yet understood by
-creating `<document file name>.unresolved` beside it, for example
-`notes.md.unresolved`. Clicking it again removes the file.
 
 ## Install
 

@@ -36,11 +36,23 @@
           aria-controls="mapOverlay"
           aria-expanded="false"
           aria-keyshortcuts="M"
-          title="Toggle map (M)"
+          title="Show the fold structure (M)"
           disabled
         >
           <span>Map</span>
           <span id="mapCount" class="map-count" aria-hidden="true">0</span>
+        </button>
+        <button
+          id="editButton"
+          class="quiet-button"
+          type="button"
+          aria-controls="editorPane"
+          aria-pressed="false"
+          aria-keyshortcuts="Control+E"
+          title="Edit the source side by side (Ctrl+E)"
+          disabled
+        >
+          Edit
         </button>
         <button
           id="keyGuideButton"
@@ -80,7 +92,7 @@
       <dl class="key-guide-list">
         <div>
           <dt><kbd>M</kbd></dt>
-          <dd>Open or close the exploration map</dd>
+          <dd>Open or close the fold map (ProofFold)</dd>
         </div>
         <div>
           <dt><kbd>Backspace</kbd><span>/</span><kbd>,</kbd></dt>
@@ -94,8 +106,60 @@
           <dt><kbd>Ctrl</kbd><span>+</span><kbd>O</kbd></dt>
           <dd>Open a Markdown file</dd>
         </div>
+        <div>
+          <dt><kbd>Ctrl</kbd><span>+</span><kbd>E</kbd></dt>
+          <dd>Edit the source side by side, or close the editor</dd>
+        </div>
+        <div>
+          <dt><kbd>Ctrl</kbd><span>+</span><kbd>S</kbd></dt>
+          <dd>Save the source</dd>
+        </div>
       </dl>
+      <div class="key-guide-footer">
+        <button
+          id="macrosButton"
+          class="quiet-button"
+          type="button"
+          title="Define LaTeX commands such as \eps for every document"
+        >
+          Edit math macros
+        </button>
+      </div>
     </aside>
+
+    <section id="editorPane" class="editor-pane" aria-label="Markdown source editor" hidden>
+      <div class="editor-toolbar">
+        <p id="editorStatus" class="editor-status"></p>
+        <div class="editor-actions">
+          <button
+            id="editorSaveButton"
+            class="quiet-button"
+            type="button"
+            aria-keyshortcuts="Control+S"
+            title="Save (Ctrl+S)"
+            disabled
+          >
+            Save
+          </button>
+          <button
+            id="editorCloseButton"
+            class="quiet-button"
+            type="button"
+            title="Close the editor (Ctrl+E)"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+      <textarea
+        id="editorText"
+        class="editor-text"
+        aria-label="Markdown source"
+        spellcheck="false"
+        autocomplete="off"
+        autocapitalize="off"
+      ></textarea>
+    </section>
 
     <main class="app-shell">
       <section class="document-card" aria-label="Markdown document viewer">
@@ -103,16 +167,6 @@
           <div class="document-identity">
             <p id="documentName" class="document-name">No document open</p>
           </div>
-          <button
-            id="unresolvedButton"
-            class="unresolved-button"
-            type="button"
-            aria-pressed="false"
-            title="Mark this document as unresolved"
-            disabled
-          >
-            Unresolved
-          </button>
         </div>
 
         <div class="document-content">
@@ -162,8 +216,8 @@
       >
         <header class="map-header">
           <div>
-            <p id="mapEyebrow" class="map-eyebrow">Exploration map</p>
-            <h2 id="mapTitle">Structure you have revealed</h2>
+            <p class="map-eyebrow">ProofFold map</p>
+            <h2 id="mapTitle">Complete fold structure</h2>
           </div>
           <div class="map-actions">
             <button id="mapCloseButton" class="map-action-button" type="button">
@@ -180,19 +234,6 @@
               aria-hidden="true"
               focusable="false"
             >
-              <defs>
-                <marker
-                  id="mapArrow"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="7"
-                  markerHeight="7"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 0 L 10 5 L 0 10 z" />
-                </marker>
-              </defs>
               <g id="mapEdgeLayer"></g>
             </svg>
             <div id="mapNodeLayer" class="map-node-layer"></div>
@@ -201,16 +242,7 @@
 
         <footer class="map-footer">
           <div class="map-footer-info">
-            <button
-              id="mapResetButton"
-              class="map-reset-button"
-              type="button"
-              aria-haspopup="dialog"
-              aria-controls="mapResetDialog"
-            >
-              Reset map
-            </button>
-            <span id="mapHelpText">+N expands hidden branches · Overview shows the full structure</span>
+            <span id="mapHelpText">Select a fold to open it in place</span>
           </div>
           <div class="map-zoom-controls" aria-label="Map zoom controls">
             <button
@@ -244,46 +276,8 @@
             <output id="mapZoomValue" class="map-zoom-value" for="mapZoomSlider">
               100%
             </output>
-            <button
-              id="mapZoomFitButton"
-              class="map-fit-button"
-              type="button"
-              aria-pressed="false"
-              title="Show full map overview"
-            >
-              Overview
-            </button>
           </div>
         </footer>
-
-        <dialog
-          id="mapResetDialog"
-          class="map-reset-dialog"
-          aria-labelledby="mapResetTitle"
-          aria-describedby="mapResetDescription"
-        >
-          <form method="dialog">
-            <p class="map-reset-eyebrow">Exploration map</p>
-            <h3 id="mapResetTitle">Reset this map?</h3>
-            <p id="mapResetDescription">
-              The map will restart from the current document, and the back history will be
-              cleared. Your Markdown files will not be changed.
-            </p>
-            <div class="map-reset-dialog-actions">
-              <button class="map-dialog-cancel-button" type="submit" value="cancel" autofocus>
-                Cancel
-              </button>
-              <button
-                id="mapResetConfirmButton"
-                class="map-dialog-confirm-button"
-                type="submit"
-                value="confirm"
-              >
-                Reset map
-              </button>
-            </div>
-          </form>
-        </dialog>
       </section>
     </div>
 

@@ -3,6 +3,7 @@ import katex from "katex";
 import footnotePlugin from "markdown-it-footnote";
 import { anchorPlugin } from "./anchor-plugin.js";
 import { commentPlugin } from "./comment-plugin.js";
+import { macroDefinitions } from "./macros.js";
 import { mathPlugin } from "./math-plugin.js";
 import { sourceMapPlugin } from "./source-map-plugin.js";
 
@@ -22,8 +23,28 @@ function renderDocumentId(documentId, instanceId) {
   return Number.isSafeInteger(instanceId) && instanceId >= 0 ? `${encoded}--${instanceId}` : encoded;
 }
 
-export function renderMarkdown(source, { documentId, instanceId } = {}) {
-  return markdown.render(source, { docId: renderDocumentId(documentId, instanceId) });
+/**
+ * Renders Markdown. `macros` comes from `compileMacros`; each render gets its own copy,
+ * so a `\newcommand` in the document applies to the rest of that document only.
+ */
+export function renderMarkdown(source, { documentId, instanceId, macros } = {}) {
+  return markdown.render(source, {
+    docId: renderDocumentId(documentId, instanceId),
+    macros: { ...macros },
+  });
+}
+
+/** KaTeX macros from the definitions in LaTeX preamble text; definitions KaTeX rejects are skipped. */
+export function compileMacros(preamble) {
+  const macros = {};
+  for (const definition of macroDefinitions(preamble)) {
+    try {
+      katex.renderToString(definition, { macros, globalGroup: true, strict: false, throwOnError: true });
+    } catch {
+      // A definition KaTeX cannot evaluate leaves the others in effect.
+    }
+  }
+  return macros;
 }
 
 /** The hrefs of links titled "fold", in reading order, exactly as rendering sees them. */

@@ -4,14 +4,31 @@ internal enum OpenReason
 {
     Direct,
     Link,
-    Map,
     History,
 }
 
+internal enum OpenResult
+{
+    Opened,
+    Failed,
+    Cancelled,
+}
+
+/// <summary>What to do with unsaved edits before the document they belong to goes away.</summary>
+internal enum DraftChoice
+{
+    Save,
+    Discard,
+    Cancel,
+}
+
+/// <summary>Unsaved editor text and the revision of the document it was based on.</summary>
+internal sealed record EditorDraft(string Source, int Revision);
+
 /// <summary>
-/// The document state behind the viewer: the open document, back history, and exploration
-/// map. It talks to the page only through posted messages, so it runs without a window.
+/// The document state behind the viewer: the open document and back history. It talks to the page only through posted messages, so it runs without a window.
 /// Operations run one at a time, and state changes only after every read has succeeded.
+/// Unsaved editor text is held here too, so it is never dropped without asking.
 /// </summary>
 internal sealed class ViewerSession
 {
@@ -19,19 +36,36 @@ internal sealed class ViewerSession
 
     private readonly Action<object> _post;
     private readonly Action<string> _showError;
+    private readonly Func<string, DraftChoice> _askToSaveDraft;
+    private readonly Func<string, bool> _askToOverwrite;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Stack<DocumentHistoryEntry> _history = new();
-    private readonly ExplorationMap _map = new();
-    private string? _initialPath;
+    private readonly string? _initialPath;
     private bool _viewerStarted;
     private string? _source;
     private int _contextId;
+    private int _revision;
+    private EditorDraft? _draft;
+    private readonly string? _macrosPath;
+    private string? _macros;
 
-    public ViewerSession(string? initialPath, Action<object> post, Action<string> showError)
+    /// <param name="askToSaveDraft">Asks, given the document's name, what to do with unsaved edits.</param>
+    /// <param name="askToOverwrite">Asks, given the document's name, whether to replace a file that changed on disk.</param>
+    /// <param name="macrosPath">The user's LaTeX macro definitions, sent with every document.</param>
+    public ViewerSession(
+        string? initialPath,
+        Action<object> post,
+        Action<string> showError,
+        Func<string, DraftChoice> askToSaveDraft,
+        Func<string, bool> askToOverwrite,
+        string? macrosPath = null)
     {
+        _macrosPath = macrosPath;
         _initialPath = initialPath;
         _post = post;
         _showError = showError;
+        _askToSaveDraft = askToSaveDraft;
+        _askToOverwrite = askToOverwrite;
     }
 
     /// <summary>Raised after the open document or its ProofFold folders change.</summary>
@@ -39,36 +73,26 @@ internal sealed class ViewerSession
 
     public string? CurrentPath { get; private set; }
     public ProofFoldStructure? ProofFold { get; private set; }
-    public ExplorationMap Map => _map;
     public int HistoryCount => _history.Count;
+    public bool HasDraft => _draft is not null;
 
     /// <summary>
-    /// Called whenever the page is ready: opens the initial document the first time, and
-    /// shows the current state again if the page was ever reloaded.
+    /// Called once the page is ready: opens the start document, or shows the empty state.
+    /// The page is never reloaded (see NavigationPolicy), so this happens once.
     /// </summary>
     public Task ViewerReadyAsync() => RunAsync(async () =>
     {
-        if (!_viewerStarted)
-        {
-            _viewerStarted = true;
-            string? initialPath = _initialPath;
-            _initialPath = null;
-            if (initialPath is not null && await OpenCoreAsync(initialPath, OpenReason.Direct)) return;
-        }
-
-        if (CurrentPath is null || _source is null)
+        if (_viewerStarted) return;
+        _viewerStarted = true;
+        if (_initialPath is null || await OpenCoreAsync(_initialPath, OpenReason.Direct) != OpenResult.Opened)
         {
             _post(new { type = "show-empty-state" });
-            return;
         }
-
-        PostOpenMarkdown(restorePosition: null);
-        PublishMap();
     });
 
     public Task OpenAsync(string path) => RunAsync(() => OpenCoreAsync(path, OpenReason.Direct));
 
-    public Task OpenLinkAsync(string? href, string? sourceDocument, int? order, DocumentPosition? position) =>
+    public Task OpenLinkAsync(string? href, string? sourceDocument, DocumentPosition? position) =>
         RunAsync(async () =>
         {
             if (CurrentPath is null) return;
@@ -83,90 +107,25 @@ internal sealed class ViewerSession
             string? target = MarkdownPaths.ResolveLink(sourcePath, href);
             if (target is not null)
             {
-                await OpenCoreAsync(target, OpenReason.Link, order is >= 0 ? order : null, position);
+                await OpenCoreAsync(target, OpenReason.Link, historyPosition: position);
             }
         });
 
-    public Task OpenMapNodeAsync(string? id, DocumentPosition? position) => RunAsync(async () =>
-    {
-        if (id is not null && _map.Contains(id) && !MarkdownPaths.AreEqual(id, CurrentPath))
-        {
-            await OpenCoreAsync(id, OpenReason.Map, historyPosition: position);
-        }
-    });
-
     public Task GoBackAsync() => RunAsync(async () =>
     {
-        while (_history.TryPop(out DocumentHistoryEntry previous))
+        // Entries that no longer open are dropped; a cancelled open keeps the entry.
+        while (_history.TryPeek(out DocumentHistoryEntry previous))
         {
-            if (File.Exists(previous.Path) &&
-                await OpenCoreAsync(previous.Path, OpenReason.History, restorePosition: previous.Position))
-            {
-                return;
-            }
+            OpenResult result = File.Exists(previous.Path)
+                ? await OpenCoreAsync(previous.Path, OpenReason.History, restorePosition: previous.Position)
+                : OpenResult.Failed;
+            if (result == OpenResult.Cancelled) return;
+            _history.Pop();
+            if (result == OpenResult.Opened) return;
         }
     });
 
-    public Task ResetMapAsync() => RunAsync(() =>
-    {
-        if (CurrentPath is null) return Task.CompletedTask;
-
-        _history.Clear();
-        _map.Start(CurrentPath);
-        PublishMap();
-        return Task.CompletedTask;
-    });
-
-    public Task UpdateLinkOrdersAsync(int? contextId, IReadOnlyList<LinkOrder>? links) => RunAsync(() =>
-    {
-        if (CurrentPath is null || contextId != _contextId || links is null || links.Count > 10_000)
-        {
-            return Task.CompletedTask;
-        }
-
-        var orderByTarget = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (LinkOrder link in links)
-        {
-            if (link.Order >= 0 && MarkdownPaths.ResolveLink(CurrentPath, link.Href) is string target)
-            {
-                orderByTarget.TryAdd(target, link.Order);
-            }
-        }
-
-        if (_map.UpdateLinkOrders(CurrentPath, orderByTarget)) PublishMap();
-        return Task.CompletedTask;
-    });
-
-    /// <summary>Always answers, so the page never waits on a request that was ignored.</summary>
-    public Task SetUnresolvedAsync(int? contextId, bool? unresolved) => RunAsync(() =>
-    {
-        string? error = null;
-        if (CurrentPath is not null && contextId == _contextId && unresolved is bool value)
-        {
-            try
-            {
-                UnresolvedStateStore.SetUnresolved(CurrentPath, value);
-            }
-            catch (Exception exception) when (
-                exception is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                error = $"The unresolved state could not be changed: {exception.Message}";
-            }
-        }
-
-        PostUnresolvedState(error);
-        PublishMap();
-        return Task.CompletedTask;
-    });
-
-    public Task RefreshUnresolvedAsync() => RunAsync(() =>
-    {
-        PostUnresolvedState(error: null);
-        PublishMap();
-        return Task.CompletedTask;
-    });
-
-    /// <summary>Re-reads the open document after it or its folds changed on disk.</summary>
+    /// <summary>Re-reads the open document after it, its folds, or the macros changed on disk.</summary>
     public Task ReloadAsync() => RunAsync(async () =>
     {
         string? path = CurrentPath;
@@ -176,13 +135,16 @@ internal sealed class ViewerSession
         {
             try
             {
-                string source = await ReadTextAsync(path);
+                string source = await DocumentFile.ReadTextAsync(path);
                 ProofFoldStructure? proofFold = await Task.Run(() => ProofFoldStructure.TryLoadForEntry(path));
-                bool unchanged = source == _source &&
+                string? macros = await ReadMacrosAsync();
+                bool unchanged = source == _source && macros == _macros &&
                     (proofFold is null ? ProofFold is null : proofFold.HasSameContent(ProofFold));
                 if (unchanged) return;
 
+                if (source != _source) _revision++;
                 _source = source;
+                _macros = macros;
                 ProofFold = proofFold;
                 _post(new
                 {
@@ -190,6 +152,8 @@ internal sealed class ViewerSession
                     source,
                     name = Path.GetFileName(path),
                     contextId = _contextId,
+                    revision = _revision,
+                    macros,
                     proofFold = proofFold?.ToMessage(),
                 });
                 DocumentChanged?.Invoke();
@@ -209,6 +173,58 @@ internal sealed class ViewerSession
         }
     });
 
+    /// <summary>
+    /// Records the editor's unsaved text, or that it has none. It runs outside the
+    /// operation queue, so a prompt in an operation already waiting sees the latest text.
+    /// </summary>
+    public void UpdateDraft(int? contextId, string? source, int? revision)
+    {
+        if (CurrentPath is null || contextId != _contextId) return;
+        _draft = source is not null && revision is int baseRevision ? new EditorDraft(source, baseRevision) : null;
+    }
+
+    public Task SaveAsync(int? contextId, string? source, int? revision) => RunAsync(async () =>
+    {
+        if (CurrentPath is not null && contextId == _contextId && source is not null && revision is int baseRevision)
+        {
+            await SaveCoreAsync(new EditorDraft(source, baseRevision));
+        }
+    });
+
+    /// <summary>Lets the editor close once its unsaved text has been saved or discarded.</summary>
+    public Task CloseEditorAsync(int? contextId) => RunAsync(async () =>
+    {
+        if (CurrentPath is null || contextId != _contextId || !await ResolveDraftCoreAsync()) return;
+        _draft = null;
+        _post(new { type = "editor-closed", contextId = _contextId });
+    });
+
+    /// <summary>Before the window closes: true once unsaved text is saved or may be dropped.</summary>
+    public async Task<bool> ResolveDraftAsync()
+    {
+        bool resolved = false;
+        await RunAsync(async () => resolved = await ResolveDraftCoreAsync());
+        return resolved;
+    }
+
+    /// <summary>The macro file's text, null without one; a file that cannot be read now keeps the last text.</summary>
+    private async Task<string?> ReadMacrosAsync()
+    {
+        if (_macrosPath is null) return null;
+        try
+        {
+            return await DocumentFile.ReadTextAsync(_macrosPath);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return _macros;
+        }
+    }
+
     private async Task RunAsync(Func<Task> operation)
     {
         await _gate.WaitAsync();
@@ -222,10 +238,91 @@ internal sealed class ViewerSession
         }
     }
 
-    private async Task<bool> OpenCoreAsync(
+    /// <summary>
+    /// Asks what to do with unsaved text before it goes away; true means it may now be
+    /// dropped. The caller drops it without awaiting anything in between, so no newer
+    /// text can arrive unasked. Text typed while a save runs is asked about again.
+    /// </summary>
+    private async Task<bool> ResolveDraftCoreAsync()
+    {
+        EditorDraft? asked = null;
+        while (_draft is not null && CurrentPath is not null && !ReferenceEquals(_draft, asked))
+        {
+            asked = _draft;
+            switch (_askToSaveDraft(Path.GetFileName(CurrentPath)))
+            {
+                case DraftChoice.Save:
+                    if (!await SaveCoreAsync(asked)) return false;
+                    break;
+                case DraftChoice.Discard:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Saves editor text over the open document. If the file changed after the text was
+    /// based on it, the user decides whether to replace it.
+    /// </summary>
+    private async Task<bool> SaveCoreAsync(EditorDraft draft)
+    {
+        string path = CurrentPath!;
+        string name = Path.GetFileName(path);
+        string? onDisk;
+        try
+        {
+            onDisk = await DocumentFile.ReadTextAsync(path);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            onDisk = null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _showError($"{name} could not be saved.\n\n{exception.Message}");
+            return false;
+        }
+
+        bool changedOnDisk = draft.Revision != _revision || onDisk != _source;
+        if (changedOnDisk && !_askToOverwrite(name)) return false;
+
+        string text = DocumentFile.MatchLineEndings(draft.Source, onDisk ?? _source);
+        try
+        {
+            await DocumentFile.WriteTextAsync(path, text);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            _showError($"{name} could not be saved.\n\n{exception.Message}");
+            return false;
+        }
+
+        _source = text;
+        _revision++;
+        // Text typed while saving stays unsaved, now based on what was just saved.
+        if (_draft is not null && (ReferenceEquals(_draft, draft) || _draft.Source == draft.Source))
+        {
+            _draft = null;
+        }
+        else if (_draft is not null && _draft.Revision == draft.Revision)
+        {
+            _draft = _draft with { Revision = _revision };
+        }
+        _post(new { type = "document-saved", contextId = _contextId, revision = _revision, source = text });
+        return true;
+    }
+
+    /// <summary>
+    /// Reads a document and its folds, settles unsaved text of the current one, and only
+    /// then makes the new document current.
+    /// </summary>
+    private async Task<OpenResult> OpenCoreAsync(
         string path,
         OpenReason reason,
-        int? linkOrder = null,
         DocumentPosition? historyPosition = null,
         DocumentPosition? restorePosition = null)
     {
@@ -235,59 +332,45 @@ internal sealed class ViewerSession
         try
         {
             fullPath = MarkdownPaths.Canonicalize(Path.GetFullPath(path));
-            source = await ReadTextAsync(fullPath);
+            source = await DocumentFile.ReadTextAsync(fullPath);
             proofFold = await Task.Run(() => ProofFoldStructure.TryLoadForEntry(fullPath));
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
             _showError($"The Markdown file was not found:\n{path}");
-            return false;
+            return OpenResult.Failed;
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             _showError($"The Markdown file could not be opened.\n\n{exception.Message}");
-            return false;
+            return OpenResult.Failed;
         }
+
+        string? macros = await ReadMacrosAsync();
+        if (!await ResolveDraftCoreAsync()) return OpenResult.Cancelled;
 
         string? previous = CurrentPath;
         CurrentPath = fullPath;
         ProofFold = proofFold;
         _source = source;
+        _macros = macros;
+        _revision++;
+        _draft = null;
         _contextId++;
 
-        switch (reason)
+        if (reason == OpenReason.Direct)
         {
-            case OpenReason.Direct:
-                _history.Clear();
-                _map.Start(fullPath);
-                break;
-            case OpenReason.Link:
-                PushHistory(previous, fullPath, historyPosition);
-                if (previous is not null) _map.Discover(previous, fullPath, linkOrder);
-                _map.SetPrevious(previous, fullPath);
-                break;
-            case OpenReason.Map:
-                PushHistory(previous, fullPath, historyPosition);
-                _map.SetPrevious(previous, fullPath);
-                break;
-            case OpenReason.History:
-                _map.SetPrevious(previous, fullPath);
-                break;
+            _history.Clear();
+        }
+        else if (reason == OpenReason.Link && previous is not null && !MarkdownPaths.AreEqual(previous, fullPath))
+        {
+            _history.Push(new DocumentHistoryEntry(previous, historyPosition));
         }
 
         PostOpenMarkdown(restorePosition);
-        PublishMap();
         DocumentChanged?.Invoke();
-        return true;
-    }
-
-    private void PushHistory(string? previous, string current, DocumentPosition? position)
-    {
-        if (previous is not null && !MarkdownPaths.AreEqual(previous, current))
-        {
-            _history.Push(new DocumentHistoryEntry(previous, position));
-        }
+        return OpenResult.Opened;
     }
 
     private void PostOpenMarkdown(DocumentPosition? restorePosition)
@@ -298,39 +381,10 @@ internal sealed class ViewerSession
             source = _source,
             name = Path.GetFileName(CurrentPath),
             contextId = _contextId,
-            unresolved = CurrentPath is not null && UnresolvedStateStore.IsUnresolved(CurrentPath),
+            revision = _revision,
+            macros = _macros,
             restorePosition,
             proofFold = ProofFold?.ToMessage(),
         });
-    }
-
-    private void PostUnresolvedState(string? error)
-    {
-        _post(new
-        {
-            type = "document-unresolved-state",
-            contextId = _contextId,
-            enabled = CurrentPath is not null,
-            unresolved = CurrentPath is not null && UnresolvedStateStore.IsUnresolved(CurrentPath),
-            error,
-        });
-    }
-
-    private void PublishMap()
-    {
-        _post(_map.ToMessage(CurrentPath, UnresolvedStateStore.IsUnresolved));
-    }
-
-    private static async Task<string> ReadTextAsync(string path)
-    {
-        await using var stream = new FileStream(
-            path,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete,
-            bufferSize: 4096,
-            FileOptions.Asynchronous | FileOptions.SequentialScan);
-        using var reader = new StreamReader(stream, detectEncodingFromByteOrderMarks: true);
-        return await reader.ReadToEndAsync();
     }
 }
