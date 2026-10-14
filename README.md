@@ -44,6 +44,10 @@ window, or opening another document) ProofMD asks whether to save them, and it
 asks before replacing a file that changed on disk while you were editing. In a
 ProofFold document the editor edits the entry file; folds are edited elsewhere.
 
+**Copy source**, beside the document name, copies the whole Markdown source
+without opening the editor; while the editor is open it copies the editor's
+text, unsaved edits included.
+
 ## Math macros
 
 Commands you define once apply to every document. **Keys → Edit math macros**

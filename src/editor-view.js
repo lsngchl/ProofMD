@@ -17,6 +17,7 @@ const PREVIEW_DELAY_MILLISECONDS = 150;
 const LAYOUT_SETTLE_MILLISECONDS = 800;
 // A programmatic scroll of one side is not echoed back to the other within this time.
 const SYNC_ECHO_MILLISECONDS = 120;
+const COPIED_FEEDBACK_MILLISECONDS = 1500;
 
 let editing = false;
 let contextId = null;
@@ -147,6 +148,38 @@ export function saveEditor() {
   if (isDirty()) post("save-document", { contextId, source: text(), revision });
 }
 
+let copiedTimer = null;
+
+/** Copies the Markdown source: the editor's text while it is open, otherwise the file's. */
+async function copySource() {
+  const source = editing ? text() : openDocumentState()?.source;
+  if (typeof source !== "string") return;
+  try {
+    await navigator.clipboard.writeText(source);
+  } catch {
+    // Without the asynchronous clipboard, copy through a selection.
+    const scratch = Object.assign(document.createElement("textarea"), { value: source, readOnly: true });
+    scratch.style.position = "fixed";
+    scratch.style.opacity = "0";
+    document.body.append(scratch);
+    scratch.select();
+    const copied = document.execCommand("copy");
+    scratch.remove();
+    if (!copied) {
+      announce("The source could not be copied.");
+      return;
+    }
+  }
+
+  const button = elements.copySourceButton;
+  button.textContent = "Copied";
+  announce("Source copied.");
+  window.clearTimeout(copiedTimer);
+  copiedTimer = window.setTimeout(() => {
+    button.textContent = "Copy source";
+  }, COPIED_FEEDBACK_MILLISECONDS);
+}
+
 function handleEditorKey(event) {
   // Tab indents instead of leaving the editor; insertText keeps it undoable.
   if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
@@ -261,6 +294,7 @@ function handlePreviewDoubleClick(event) {
 /** After the host opened a document: an open editor switches to it. */
 export function editorDocumentOpened() {
   elements.editButton.disabled = !openDocumentState();
+  elements.copySourceButton.disabled = !openDocumentState();
   if (!editing) return;
   loadDocument(openDocumentState());
   updateStatus();
@@ -305,6 +339,7 @@ export function editorClosedByHost(message) {
 
 export function editorDocumentClosed() {
   elements.editButton.disabled = true;
+  elements.copySourceButton.disabled = true;
   if (editing) finishClosing();
 }
 
@@ -318,5 +353,6 @@ export function initEditorView() {
   elements.editButton.addEventListener("click", toggleEditor);
   elements.editorSaveButton.addEventListener("click", saveEditor);
   elements.editorCloseButton.addEventListener("click", closeEditor);
+  elements.copySourceButton.addEventListener("click", copySource);
   window.addEventListener("resize", handleLayoutChange);
 }

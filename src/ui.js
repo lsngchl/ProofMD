@@ -5,6 +5,7 @@ const byId = (id) => document.getElementById(id);
 
 export const elements = {
   brandName: byId("brandName"),
+  copySourceButton: byId("copySourceButton"),
   documentName: byId("documentName"),
   dropOverlay: byId("dropOverlay"),
   editButton: byId("editButton"),
