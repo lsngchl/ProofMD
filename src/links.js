@@ -1,7 +1,12 @@
+/** Whether a document's file name marks it as YAML, which is laid out instead of rendered as Markdown. */
+export function isYamlName(name) {
+  return typeof name === "string" && /\.ya?ml$/iu.test(name);
+}
+
 /**
  * Classifies a rendered link's href:
  * - "fragment": a target in the same document
- * - "markdown": a relative Markdown file the host opens in this window
+ * - "document": a relative Markdown or YAML file the host opens in this window
  * - "external": a web or mail address the system opens
  * - "other": anything ProofMD cannot open
  */
@@ -15,7 +20,7 @@ export function linkKind(href) {
 
   const path = href.split(/[?#]/u, 1)[0];
   try {
-    return /\.(?:md|markdown)$/iu.test(decodeURIComponent(path)) ? "markdown" : "other";
+    return /\.(?:md|markdown|ya?ml)$/iu.test(decodeURIComponent(path)) ? "document" : "other";
   } catch {
     return "other";
   }

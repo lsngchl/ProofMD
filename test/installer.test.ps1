@@ -47,13 +47,16 @@ try {
 
     Install-ProofMD $source $localAppData $programs $registry
     Assert (Test-Path -LiteralPath $executable) 'Installing should copy ProofMD.exe.'
-    foreach ($class in @('ProofMD.Markdown', 'Applications\ProofMD.exe')) {
+    foreach ($class in @('ProofMD.Markdown', 'ProofMD.Yaml', 'Applications\ProofMD.exe')) {
         Assert ((Get-ProofMDRegistryValue $registry "Software\Classes\$class\shell\open\command") -eq $command) "$class should open ProofMD."
     }
-    foreach ($extension in @('.md', '.markdown')) {
+    Assert ((Get-ProofMDRegistryValue $registry 'Software\Classes\ProofMD.Yaml' 'FriendlyTypeName') -eq 'YAML Document') 'YAML files should keep their own type name.'
+    foreach ($association in @(@('.md', 'ProofMD.Markdown'), @('.markdown', 'ProofMD.Markdown'), @('.yaml', 'ProofMD.Yaml'), @('.yml', 'ProofMD.Yaml'))) {
+        $extension, $progId = $association
         $key = $registry.OpenSubKey("Software\Classes\$extension\OpenWithProgids")
-        try { Assert ($key.GetValueNames() -contains 'ProofMD.Markdown') "ProofMD should be offered in Open with for $extension." }
+        try { Assert ($key.GetValueNames() -contains $progId) "ProofMD should be offered in Open with for $extension." }
         finally { $key.Close() }
+        Assert ((Get-ProofMDRegistryValue $registry 'Software\ProofMD\Capabilities\FileAssociations' $extension) -eq $progId) "Default Apps should offer ProofMD for $extension."
     }
     Assert ((Get-ProofMDRegistryValue $registry 'Software\RegisteredApplications' 'ProofMD') -eq 'Software\ProofMD\Capabilities') 'ProofMD should appear in Default Apps.'
     Assert ((Get-ProofMDRegistryValue $registry $uninstallKey 'DisplayVersion') -eq (Get-Item -LiteralPath $executable).VersionInfo.ProductVersion) 'Installed apps should show the executable version.'
@@ -75,7 +78,7 @@ try {
     try { $key.SetValue('Other.Markdown', [byte[]]@(), [Microsoft.Win32.RegistryValueKind]::None) }
     finally { $key.Close() }
     Remove-ProofMDRegistration $registry $paths.Install
-    foreach ($class in @('ProofMD.Markdown', 'Applications\ProofMD.exe', 'md_auto_file')) {
+    foreach ($class in @('ProofMD.Markdown', 'ProofMD.Yaml', 'Applications\ProofMD.exe', 'md_auto_file')) {
         Assert ($null -eq $registry.OpenSubKey("Software\Classes\$class")) "Uninstalling should remove $class."
     }
     Assert ($null -ne $registry.OpenSubKey('Software\Classes\markdown_auto_file')) 'Uninstalling must keep classes that open another app.'
@@ -84,6 +87,9 @@ try {
         Assert ($key.GetValueNames() -notcontains 'ProofMD.Markdown') 'Uninstalling should remove ProofMD from Open with.'
         Assert ($key.GetValueNames() -contains 'Other.Markdown') 'Uninstalling must keep other apps in Open with.'
     }
+    finally { $key.Close() }
+    $key = $registry.OpenSubKey('Software\Classes\.yaml\OpenWithProgids')
+    try { Assert ($key.GetValueNames() -notcontains 'ProofMD.Yaml') 'Uninstalling should remove ProofMD from Open with for YAML.' }
     finally { $key.Close() }
     Assert ($null -eq $registry.OpenSubKey($uninstallKey)) 'Uninstalling should remove the Installed apps entry.'
     Assert ($null -eq (Get-ProofMDRegistryValue $registry 'Software\RegisteredApplications' 'ProofMD')) 'Uninstalling should remove ProofMD from Default Apps.'

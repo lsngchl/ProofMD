@@ -43,6 +43,7 @@ internal sealed class ViewerSession
     private readonly string? _initialPath;
     private bool _viewerStarted;
     private string? _source;
+    private Dictionary<string, string>? _links;
     private int _contextId;
     private int _revision;
     private EditorDraft? _draft;
@@ -137,13 +138,15 @@ internal sealed class ViewerSession
             {
                 string source = await DocumentFile.ReadTextAsync(path);
                 ProofFoldStructure? proofFold = await Task.Run(() => ProofFoldStructure.TryLoadForEntry(path));
+                Dictionary<string, string>? links = await Task.Run(() => FindLinks(path, source));
                 string? macros = await ReadMacrosAsync();
-                bool unchanged = source == _source && macros == _macros &&
+                bool unchanged = source == _source && macros == _macros && HaveSameLinks(links, _links) &&
                     (proofFold is null ? ProofFold is null : proofFold.HasSameContent(ProofFold));
                 if (unchanged) return;
 
                 if (source != _source) _revision++;
                 _source = source;
+                _links = links;
                 _macros = macros;
                 ProofFold = proofFold;
                 _post(new
@@ -154,6 +157,7 @@ internal sealed class ViewerSession
                     contextId = _contextId,
                     revision = _revision,
                     macros,
+                    links,
                     proofFold = proofFold?.ToMessage(),
                 });
                 DocumentChanged?.Invoke();
@@ -206,6 +210,16 @@ internal sealed class ViewerSession
         await RunAsync(async () => resolved = await ResolveDraftCoreAsync());
         return resolved;
     }
+
+    /// <summary>For a YAML document, links for the files its text names (see DocumentReferences).</summary>
+    private static Dictionary<string, string>? FindLinks(string path, string source) =>
+        MarkdownPaths.IsYaml(path) ? DocumentReferences.Resolve(path, source) : null;
+
+    private static bool HaveSameLinks(Dictionary<string, string>? first, Dictionary<string, string>? second) =>
+        first is null || second is null
+            ? first == second
+            : first.Count == second.Count &&
+                first.All(link => second.TryGetValue(link.Key, out string? href) && href == link.Value);
 
     /// <summary>The macro file's text, null without one; a file that cannot be read now keeps the last text.</summary>
     private async Task<string?> ReadMacrosAsync()
@@ -329,21 +343,23 @@ internal sealed class ViewerSession
         string fullPath;
         string source;
         ProofFoldStructure? proofFold;
+        Dictionary<string, string>? links;
         try
         {
             fullPath = MarkdownPaths.Canonicalize(Path.GetFullPath(path));
             source = await DocumentFile.ReadTextAsync(fullPath);
             proofFold = await Task.Run(() => ProofFoldStructure.TryLoadForEntry(fullPath));
+            links = await Task.Run(() => FindLinks(fullPath, source));
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
-            _showError($"The Markdown file was not found:\n{path}");
+            _showError($"The file was not found:\n{path}");
             return OpenResult.Failed;
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            _showError($"The Markdown file could not be opened.\n\n{exception.Message}");
+            _showError($"The file could not be opened.\n\n{exception.Message}");
             return OpenResult.Failed;
         }
 
@@ -354,6 +370,7 @@ internal sealed class ViewerSession
         CurrentPath = fullPath;
         ProofFold = proofFold;
         _source = source;
+        _links = links;
         _macros = macros;
         _revision++;
         _draft = null;
@@ -383,6 +400,7 @@ internal sealed class ViewerSession
             contextId = _contextId,
             revision = _revision,
             macros = _macros,
+            links = _links,
             restorePosition,
             proofFold = ProofFold?.ToMessage(),
         });

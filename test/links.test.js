@@ -6,9 +6,11 @@ import { chooseAnchor } from "../src/position.js";
 test("classifies links by what ProofMD does with them", () => {
   const cases = {
     "#limits": "fragment",
-    "notes.md": "markdown",
-    "../Notes%20Two.MARKDOWN#part": "markdown",
-    "./sub/a.md?view=1": "markdown",
+    "notes.md": "document",
+    "../Notes%20Two.MARKDOWN#part": "document",
+    "./sub/a.md?view=1": "document",
+    "../records/topic.yaml": "document",
+    "Topic.YML#EF-2": "document",
     "https://example.org/a.md": "external",
     "HTTP://example.org": "external",
     "mailto:someone@example.org": "external",

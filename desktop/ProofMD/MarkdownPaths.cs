@@ -9,6 +9,16 @@ internal static class MarkdownPaths
             extension.Equals(".markdown", StringComparison.OrdinalIgnoreCase);
     }
 
+    public static bool IsYaml(string path)
+    {
+        string extension = Path.GetExtension(path);
+        return extension.Equals(".yaml", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".yml", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether ProofMD opens the file as a document: Markdown, or YAML shown as one.</summary>
+    public static bool IsDocument(string path) => IsMarkdown(path) || IsYaml(path);
+
     public static bool AreEqual(string? first, string? second)
     {
         return first is not null && second is not null &&
@@ -24,8 +34,8 @@ internal static class MarkdownPaths
     }
 
     /// <summary>
-    /// Resolves a relative Markdown link written in <paramref name="sourcePath"/> to the
-    /// on-disk path of its target, or returns null for anything else.
+    /// Resolves a relative link to a Markdown or YAML document, written in
+    /// <paramref name="sourcePath"/>, to the on-disk path of its target, or returns null for anything else.
     /// </summary>
     public static string? ResolveLink(string sourcePath, string? href)
     {
@@ -39,7 +49,7 @@ internal static class MarkdownPaths
             string? sourceDirectory = Path.GetDirectoryName(sourcePath);
             if (string.IsNullOrWhiteSpace(relativePath) ||
                 Path.IsPathRooted(relativePath) ||
-                !IsMarkdown(relativePath) ||
+                !IsDocument(relativePath) ||
                 sourceDirectory is null)
             {
                 return null;

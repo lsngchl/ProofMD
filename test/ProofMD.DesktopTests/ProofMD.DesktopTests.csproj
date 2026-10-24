@@ -9,6 +9,7 @@
   <!-- The window-independent host code, compiled without WinForms or WebView2. -->
   <ItemGroup>
     <Compile Include="..\..\desktop\ProofMD\DocumentFile.cs" Link="DocumentFile.cs" />
+    <Compile Include="..\..\desktop\ProofMD\DocumentReferences.cs" Link="DocumentReferences.cs" />
     <Compile Include="..\..\desktop\ProofMD\MarkdownPaths.cs" Link="MarkdownPaths.cs" />
     <Compile Include="..\..\desktop\ProofMD\NavigationPolicy.cs" Link="NavigationPolicy.cs" />
     <Compile Include="..\..\desktop\ProofMD\ProofFoldStructure.cs" Link="ProofFoldStructure.cs" />

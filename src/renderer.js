@@ -12,7 +12,33 @@ const markdown = new MarkdownIt({ html: false, linkify: true })
   .use(footnotePlugin)
   .use(anchorPlugin)
   .use(commentPlugin)
-  .use(sourceMapPlugin);
+  .use(sourceMapPlugin)
+  .use(fileNamePlugin);
+
+/**
+ * Keeps a bare file name such as `notes.md` as text. `.md` is also a web domain, so
+ * linkify would otherwise make it a link to http://notes.md.
+ */
+function fileNamePlugin(md) {
+  md.core.ruler.after("linkify", "proofmd_file_names", (state) => {
+    for (const block of state.tokens) {
+      if (block.type !== "inline" || !block.children) continue;
+      const children = [];
+      for (let index = 0; index < block.children.length; index++) {
+        const [open, text, close] = block.children.slice(index, index + 3);
+        if (open.type === "link_open" && open.markup === "linkify" &&
+            text?.type === "text" && close?.type === "link_close" &&
+            open.attrGet("href") === md.normalizeLink(`http://${text.content}`) && /\.md$/iu.test(text.content)) {
+          children.push(text);
+          index += 2;
+        } else {
+          children.push(open);
+        }
+      }
+      block.children = children;
+    }
+  });
+}
 
 // Footnote and anchor ids embed this value unescaped, so it must stay attribute-safe:
 // hex code points of the document id, plus a counter that differs for every render.
@@ -29,6 +55,14 @@ function renderDocumentId(documentId, instanceId) {
  */
 export function renderMarkdown(source, { documentId, instanceId, macros } = {}) {
   return markdown.render(source, {
+    docId: renderDocumentId(documentId, instanceId),
+    macros: { ...macros },
+  });
+}
+
+/** Renders one line of Markdown without a surrounding paragraph, for titles and short values. */
+export function renderMarkdownInline(source, { documentId, instanceId, macros } = {}) {
+  return markdown.renderInline(source, {
     docId: renderDocumentId(documentId, instanceId),
     macros: { ...macros },
   });

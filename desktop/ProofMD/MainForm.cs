@@ -206,10 +206,10 @@ internal sealed class MainForm : Form
                 await _session.ViewerReadyAsync();
                 break;
             case "open-file-dialog":
-                if (ChooseMarkdownFile() is string chosenPath) await _session.OpenAsync(chosenPath);
+                if (ChooseDocumentFile() is string chosenPath) await _session.OpenAsync(chosenPath);
                 break;
             case "open-dropped-file":
-                if (droppedPath is not null && MarkdownPaths.IsMarkdown(droppedPath))
+                if (droppedPath is not null && MarkdownPaths.IsDocument(droppedPath))
                 {
                     await _session.OpenAsync(droppedPath);
                 }
@@ -294,13 +294,14 @@ internal sealed class MainForm : Form
             MessageBoxIcon.Warning,
             MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
-    private string? ChooseMarkdownFile()
+    private string? ChooseDocumentFile()
     {
         using var dialog = new OpenFileDialog
         {
             CheckFileExists = true,
-            Filter = "Markdown files (*.md;*.markdown)|*.md;*.markdown|All files (*.*)|*.*",
-            Title = "Open Markdown",
+            Filter = "Markdown and YAML files (*.md;*.markdown;*.yaml;*.yml)|*.md;*.markdown;*.yaml;*.yml|" +
+                "Markdown files (*.md;*.markdown)|*.md;*.markdown|YAML files (*.yaml;*.yml)|*.yaml;*.yml|All files (*.*)|*.*",
+            Title = "Open document",
         };
         string? currentDirectory = Path.GetDirectoryName(_session.CurrentPath);
         if (currentDirectory is not null && Directory.Exists(currentDirectory))

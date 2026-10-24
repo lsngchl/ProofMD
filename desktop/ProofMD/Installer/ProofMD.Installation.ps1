@@ -1,7 +1,11 @@
 Set-StrictMode -Version Latest
 
-$ProofMDExtensions = @('.md', '.markdown')
-$ProofMDProgId = 'ProofMD.Markdown'
+# The file types ProofMD opens: each one's program id, its name in Explorer, and its extensions.
+$ProofMDFileTypes = @(
+    [pscustomobject]@{ ProgId = 'ProofMD.Markdown'; Name = 'Markdown Document'; Extensions = @('.md', '.markdown') }
+    [pscustomobject]@{ ProgId = 'ProofMD.Yaml'; Name = 'YAML Document'; Extensions = @('.yaml', '.yml') }
+)
+$ProofMDExtensions = @($ProofMDFileTypes | ForEach-Object { $_.Extensions })
 $ProofMDPayload = @('ProofMD.exe', 'ProofMD.dll', 'Viewer\index.html',
     'ProofMD.Installation.ps1', 'Uninstall-ProofMD.ps1', 'Uninstall-ProofMD.cmd')
 
@@ -57,11 +61,11 @@ function Get-ProofMDOpenCommand([string]$ExecutablePath) {
     return '"{0}" "%1"' -f $ExecutablePath
 }
 
-function Set-ProofMDFileClass($RegistryRoot, [string]$Class, [string]$ExecutablePath) {
+function Set-ProofMDFileClass($RegistryRoot, [string]$Class, [string]$TypeName, [string]$ExecutablePath) {
     $path = "Software\Classes\$Class"
     Set-ProofMDRegistryValues $RegistryRoot $path @{
-        '' = 'Markdown Document'
-        FriendlyTypeName = 'Markdown Document'
+        '' = $TypeName
+        FriendlyTypeName = $TypeName
         FriendlyAppName = 'ProofMD'
     }
     Set-ProofMDRegistryValues $RegistryRoot "$path\DefaultIcon" @{ '' = ('"{0}",0' -f $ExecutablePath) }
@@ -73,14 +77,18 @@ function Register-ProofMD($RegistryRoot, [string]$InstallDirectory) {
     $executable = Join-Path $InstallDirectory 'ProofMD.exe'
     $version = [string](Get-Item -LiteralPath $executable).VersionInfo.ProductVersion
 
-    Set-ProofMDFileClass $RegistryRoot $ProofMDProgId $executable
-    Set-ProofMDFileClass $RegistryRoot 'Applications\ProofMD.exe' $executable
+    Set-ProofMDFileClass $RegistryRoot 'Applications\ProofMD.exe' 'Document' $executable
     $supportedTypes = @{}
-    foreach ($extension in $ProofMDExtensions) {
-        $supportedTypes[$extension] = ''
-        $key = $RegistryRoot.CreateSubKey("Software\Classes\$extension\OpenWithProgids")
-        try { $key.SetValue($ProofMDProgId, [byte[]]@(), [Microsoft.Win32.RegistryValueKind]::None) }
-        finally { $key.Close() }
+    $associations = @{}
+    foreach ($type in $ProofMDFileTypes) {
+        Set-ProofMDFileClass $RegistryRoot $type.ProgId $type.Name $executable
+        foreach ($extension in $type.Extensions) {
+            $supportedTypes[$extension] = ''
+            $associations[$extension] = $type.ProgId
+            $key = $RegistryRoot.CreateSubKey("Software\Classes\$extension\OpenWithProgids")
+            try { $key.SetValue($type.ProgId, [byte[]]@(), [Microsoft.Win32.RegistryValueKind]::None) }
+            finally { $key.Close() }
+        }
     }
     Set-ProofMDRegistryValues $RegistryRoot 'Software\Classes\Applications\ProofMD.exe\SupportedTypes' $supportedTypes
 
@@ -89,8 +97,6 @@ function Register-ProofMD($RegistryRoot, [string]$InstallDirectory) {
         ApplicationDescription = 'A local Markdown viewer with LaTeX mathematics.'
         ApplicationIcon = ('"{0}",0' -f $executable)
     }
-    $associations = @{}
-    foreach ($extension in $ProofMDExtensions) { $associations[$extension] = $ProofMDProgId }
     Set-ProofMDRegistryValues $RegistryRoot 'Software\ProofMD\Capabilities\FileAssociations' $associations
     Set-ProofMDRegistryValues $RegistryRoot 'Software\RegisteredApplications' @{
         ProofMD = 'Software\ProofMD\Capabilities'
@@ -111,15 +117,17 @@ function Register-ProofMD($RegistryRoot, [string]$InstallDirectory) {
 function Remove-ProofMDRegistration($RegistryRoot, [string]$InstallDirectory) {
     $command = Get-ProofMDOpenCommand (Join-Path $InstallDirectory 'ProofMD.exe')
     # Windows creates the *_auto_file classes when ProofMD is picked through Open with > Browse.
-    $classes = @($ProofMDProgId, 'Applications\ProofMD.exe') +
+    $classes = @($ProofMDFileTypes | ForEach-Object { $_.ProgId }) + @('Applications\ProofMD.exe') +
         @($ProofMDExtensions | ForEach-Object { '{0}_auto_file' -f $_.TrimStart('.') })
     foreach ($class in $classes) {
         if ((Get-ProofMDRegistryValue $RegistryRoot "Software\Classes\$class\shell\open\command") -eq $command) {
             $RegistryRoot.DeleteSubKeyTree("Software\Classes\$class", $false)
         }
     }
-    foreach ($extension in $ProofMDExtensions) {
-        Remove-ProofMDRegistryValue $RegistryRoot "Software\Classes\$extension\OpenWithProgids" $ProofMDProgId
+    foreach ($type in $ProofMDFileTypes) {
+        foreach ($extension in $type.Extensions) {
+            Remove-ProofMDRegistryValue $RegistryRoot "Software\Classes\$extension\OpenWithProgids" $type.ProgId
+        }
     }
     Remove-ProofMDRegistryValue $RegistryRoot 'Software\RegisteredApplications' 'ProofMD'
     $RegistryRoot.DeleteSubKeyTree('Software\ProofMD', $false)

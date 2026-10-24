@@ -5,8 +5,8 @@
 [Download the Windows release](https://github.com/lsngchl/ProofMD/releases/latest)
 
 ProofMD is a Windows viewer for Markdown documents that contain LaTeX
-mathematics. It renders everything locally and reloads a document as soon as
-the file changes on disk.
+mathematics. It also lays out YAML files as documents to skim. It renders
+everything locally and reloads a document as soon as the file changes on disk.
 
 ## Features
 
@@ -17,6 +17,7 @@ the file changes on disk.
 - Relative links to other Markdown files open in the same window, and
   Backspace returns to the previous document at the same reading position
 - ProofFold documents, whose folded passages expand in place (see below)
+- YAML files shown as a readable document, with mathematics (see below)
 - A side-by-side source editor for the open document (see below)
 - Your own LaTeX macros, such as `\eps` or `\supp`, in every document
 - Light and dark themes, and print styles
@@ -28,7 +29,7 @@ the file changes on disk.
 | `M` | Open or close the fold map of a ProofFold document |
 | `Backspace` or `,` | Return to the previous document |
 | `Esc` | Close the fold map or the keyboard guide |
-| `Ctrl+O` | Open a Markdown file |
+| `Ctrl+O` | Open a Markdown or YAML file |
 | `Ctrl+E` | Open or close the source editor |
 | `Ctrl+S` | Save the source |
 
@@ -47,6 +48,28 @@ ProofFold document the editor edits the entry file; folds are edited elsewhere.
 **Copy source**, beside the document name, copies the whole Markdown source
 without opening the editor; while the editor is open it copies the editor's
 text, unsaved edits included.
+
+## YAML files
+
+ProofMD opens `.yaml` and `.yml` files as documents to skim:
+
+- A top-level `title` is the heading. Short top-level values are listed
+  together, and every other top-level key is a section you can collapse.
+- Text values are rendered as Markdown, with mathematics and your macros.
+- A list of mappings is shown as cards. Each key has the same place in every
+  card: the first key is the card's title, `state` or `status` is a badge
+  (counted beside the section heading), keys with short values sit beside the
+  title, and the rest follow below it. Values that every card shares are shown
+  once above the list.
+- An `id` of a card, such as `EF-22`, links to that card wherever the file
+  mentions it.
+- A file name such as `notes.md` in `record: notes.md Claim 2` opens that file
+  when ProofMD finds it in the YAML file's folder or one of the two folders
+  above it, directly or one subfolder down; a name found in two subfolders of
+  the same folder stays unlinked. Backspace returns.
+
+Editing, **Copy source**, and reloading on change work as for Markdown. A file
+that cannot be parsed shows the error and its source.
 
 ## Math macros
 
@@ -89,8 +112,8 @@ WebView2 Runtime.
    the whole folder.
 2. Close ProofMD if it is running, then run `Install-ProofMD.cmd` from the
    extracted folder. Installation is per user and needs no administrator rights.
-3. To open Markdown files with ProofMD by default, right-click a `.md` file,
-   choose **Open with**, select ProofMD, and choose **Always**.
+3. To open Markdown or YAML files with ProofMD by default, right-click a `.md`
+   or `.yaml` file, choose **Open with**, select ProofMD, and choose **Always**.
 
 ProofMD installs into `%LOCALAPPDATA%\Programs\ProofMD` and keeps its settings in
 `%LOCALAPPDATA%\ProofMD`. Remove it from **Settings > Apps > Installed apps**.

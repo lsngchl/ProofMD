@@ -15,6 +15,7 @@ var tests = new (string Name, Func<string, Task> Run)[]
     ("session reload", TestSessionReload),
     ("session editing", TestSessionEditing),
     ("session macros", TestSessionMacros),
+    ("YAML documents", TestYamlDocuments),
 };
 
 int failures = 0;
@@ -398,6 +399,69 @@ static async Task TestSessionMacros(string root)
     await probe.Session.OpenAsync(other);
     Assert(probe.Last("open-markdown").GetProperty("macros").GetString()!.Contains("\\eps"),
         "Every opened document should carry the macros.");
+}
+
+static async Task TestYamlDocuments(string root)
+{
+    string topic = Path.Combine(root, "research", "topics", "topic.yaml");
+    WriteDocument(root, "research/records/tree.md");
+    WriteDocument(root, "research/ledgers/ref.md");
+    WriteDocument(root, "research/a/twice.md");
+    WriteDocument(root, "research/b/twice.md");
+    WriteDocument(root, "research/topics/near.md");
+    WriteDocument(root, "research/records/near.md");
+    File.WriteAllText(topic, """
+        title: Topic
+        record: tree.md Claim 2
+        source: path research/ledgers/ref.md
+        local: near.md, ./near.md
+        ambiguous: twice.md
+        missing: later.md
+        """);
+
+    Assert(MarkdownPaths.IsDocument(topic) && MarkdownPaths.IsYaml("a.YML") && !MarkdownPaths.IsYaml("a.md"),
+        "YAML files should open as documents.");
+    Assert(MarkdownPaths.ResolveLink(Path.Combine(root, "notes.md"), "research/topics/topic.yaml") == topic,
+        "Links to YAML documents should resolve.");
+
+    Dictionary<string, string> links = DocumentReferences.Resolve(topic, File.ReadAllText(topic));
+    var expected = new Dictionary<string, string>
+    {
+        ["tree.md"] = "../records/tree.md",
+        ["research/ledgers/ref.md"] = "../ledgers/ref.md",
+        ["near.md"] = "near.md",
+        ["./near.md"] = "near.md",
+    };
+    Assert(links.Count == expected.Count && expected.All(link => links.GetValueOrDefault(link.Key) == link.Value),
+        $"File names should link to the nearest unambiguous file, and only those: {string.Join(", ", links)}");
+
+    string longName = new string('a', 33_000) + ".md";
+    string notNames = $"tree.mdx tree.md.bak tree.md~ x/tree.md https://example.org/tree.md a%20tree.md {longName}";
+    Assert(DocumentReferences.Resolve(topic, notNames).Count == 0,
+        "Parts of longer names, paths, and URLs, and names that make no valid path, should not be linked.");
+
+    var probe = new SessionProbe(topic);
+    await probe.Session.ViewerReadyAsync();
+    JsonElement sent = probe.Last("open-markdown").GetProperty("links");
+    Assert(sent.GetProperty("tree.md").GetString() == "../records/tree.md" && sent.GetProperty("research/ledgers/ref.md").ValueKind == JsonValueKind.String,
+        "A YAML document should be sent with its file links, keyed by the names as written.");
+
+    probe.Messages.Clear();
+    await probe.Session.ReloadAsync();
+    Assert(probe.Messages.Count == 0, "An unchanged YAML document should not be sent again.");
+    WriteDocument(root, "research/topics/later.md");
+    await probe.Session.ReloadAsync();
+    Assert(probe.Last("reload-markdown").GetProperty("links").GetProperty("later.md").GetString() == "later.md",
+        "A named file that appears should be linked on the next reload.");
+
+    await probe.Session.OpenLinkAsync("../records/tree.md", null, new DocumentPosition(3, 0, 40));
+    Assert(probe.Last("open-markdown").GetProperty("links").ValueKind == JsonValueKind.Null && probe.Session.HistoryCount == 1,
+        "A record opened from YAML is a Markdown document.");
+    await probe.Session.GoBackAsync();
+    JsonElement back = probe.Last("open-markdown");
+    Assert(probe.Session.CurrentPath == topic && back.GetProperty("links").GetProperty("tree.md").GetString() == "../records/tree.md" &&
+        back.GetProperty("restorePosition").GetProperty("sourceLine").GetInt32() == 3,
+        "Back should return to the YAML document with its links, at the reading position it left.");
 }
 
 static void WriteManifest(string root, string json)

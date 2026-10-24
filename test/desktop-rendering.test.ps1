@@ -57,8 +57,9 @@ function Test-RenderedDocument([string]$DocumentPath, [string]$Product, [scriptb
 }
 
 try {
-    # Two windows cover what only the real app can show: the viewer starting in WebView2,
-    # ProofFold rendering and live reload (.md), and ordinary Markdown (.markdown).
+    # Three windows cover what only the real app can show: the viewer starting in WebView2,
+    # ProofFold rendering and live reload (.md), ordinary Markdown (.markdown), and a YAML
+    # document, whose layout module loads separately.
     # Manifest variations are covered by the desktop tests without opening windows.
     $proofFoldDirectory = Join-Path $testRoot 'prooffold'
     New-Item -ItemType Directory -Path (Join-Path $proofFoldDirectory 'folds') -Force | Out-Null
@@ -80,6 +81,10 @@ try {
     $ordinaryDocument = Join-Path $testRoot 'ordinary.markdown'
     [IO.File]::WriteAllText($ordinaryDocument, "# Ordinary`n`nPlain Markdown with `$e^{i\pi}+1=0`$.`n", $utf8)
     Test-RenderedDocument $ordinaryDocument 'ProofMD'
+
+    $yamlDocument = Join-Path $testRoot 'topic.yaml'
+    [IO.File]::WriteAllText($yamlDocument, "title: YAML check`nissues:`n  - id: A-1`n    state: open`n    question: Is `$x^2 \ge 0`$ in A-1?`n", $utf8)
+    Test-RenderedDocument $yamlDocument 'ProofMD'
 
     foreach ($document in $ProofFoldDocuments) {
         Test-RenderedDocument (Resolve-Path -LiteralPath $document).Path 'ProofFold'

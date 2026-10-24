@@ -8,8 +8,9 @@
 - Build, test, install, and release only on Windows. On other machines, limit
   work to reading and editing files.
 - The viewer is served from the virtual host `proofmd.example`, mapped to the
-  app's `Viewer` folder. Markdown never reaches the host page except as text
-  rendered by markdown-it with raw HTML disabled.
+  app's `Viewer` folder. Markdown, including every value of a YAML document,
+  never reaches the host page except as text rendered by markdown-it with raw
+  HTML disabled.
 
 ## Layout
 
@@ -24,6 +25,9 @@ Host (`desktop/ProofMD/`):
   after all reads succeed. Test new host behavior here.
 - `MarkdownPaths.cs`: link resolution and `Canonicalize`, which gives every
   document its on-disk casing so the viewer can compare ids exactly.
+- `DocumentReferences.cs` finds the files a YAML document names (such as
+  `record: notes.md Claim 2`) and sends their links with it as `links`; the
+  viewer links only those names.
 - `ProofFoldStructure.cs` loads the manifest and fold sources only.
   `DocumentWatcher.cs` reports file changes. `DocumentFile.cs` reads documents
   and saves edited text.
@@ -35,14 +39,19 @@ Viewer (`src/`):
 
 - `main.js` (startup, keys, host messages), `document-view.js` (rendering,
   folds, link clicks, reading position), `editor-view.js` (the source editor, a
-  plain textarea), `map-view.js`, and `ui.js` (elements, host bridge).
+  plain textarea), `map-view.js`, `yaml-view.js` (YAML documents), and `ui.js`
+  (elements, host bridge).
+- A `.yaml` or `.yml` document is laid out by `yaml-layout.js` and shown by
+  `yaml-view.js`, which renders every value with the same Markdown renderer and
+  inserts keys only as text. ProofFold is Markdown only.
 - `renderer.js` builds the markdown-it pipeline from the plugins in `src/`.
   The ProofFold map is derived in the viewer from the same parse
   (`foldLinkTargets` and `buildProofFoldMap`), so the map and the rendered folds
   cannot disagree. Do not add a second fold-link parser in the host.
 - Pure logic lives in modules without DOM access (`links.js`, `position.js`,
   `editor-text.js`, `scroll-sync.js`, `macros.js`, `proof-fold.js`,
-  `map-layout.js`, the plugins) and is covered by `test/*.test.js`.
+  `map-layout.js`, `yaml-layout.js`, the plugins) and is covered by
+  `test/*.test.js`.
 - The user's macro file (`UserProfile.MacrosPath`) travels with every document
   as `macros`; `renderer.compileMacros` turns it into KaTeX macros, and each
   render gets its own copy.
@@ -69,7 +78,7 @@ corepack, so it does not need to be on `PATH`.
 
 - `dotnet build` of the desktop project requires `dist-desktop/` from the web
   build.
-- The end-to-end test sets `PROOFMD_OFFSCREEN=1`, so its two ProofMD windows
+- The end-to-end test sets `PROOFMD_OFFSCREEN=1`, so its three ProofMD windows
   open beyond every monitor, take no focus, and use a temporary WebView2
   profile. Run it before a release or after changing the host, the WebView2
   wiring, or `index.html`. `-ProofFoldDocuments <main.md>...` opens one more

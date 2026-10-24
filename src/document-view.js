@@ -1,4 +1,4 @@
-import { linkKind } from "./links.js";
+import { isYamlName, linkKind } from "./links.js";
 import { adjustMathTagLayout } from "./math-layout.js";
 import { chooseAnchor } from "./position.js";
 import {
@@ -14,6 +14,7 @@ const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const SOURCE_BLOCK_SELECTOR = "[data-source-start-line][data-source-end-line]";
 
 let rendererPromise = null;
+let yamlViewPromise = null;
 let renderGeneration = 0;
 let renderInstance = 0;
 let pendingOpen = null;
@@ -36,13 +37,18 @@ function loadRenderer() {
   return rendererPromise;
 }
 
+function loadYamlView() {
+  yamlViewPromise ??= import("./yaml-view.js");
+  return yamlViewPromise;
+}
+
 // Rendering --------------------------------------------------------------------------
 
 /** Shows a document the host opened, optionally at a remembered reading position. */
-export function openDocument({ source, name, contextId: nextContextId, revision, macros, restorePosition, proofFold: payload }) {
+export function openDocument({ source, name, contextId: nextContextId, revision, macros, links, restorePosition, proofFold: payload }) {
   if (typeof source !== "string") return;
   contextId = Number.isInteger(nextContextId) ? nextContextId : null;
-  current = { source, name, payload, revision, macros };
+  current = { source, name, payload, revision, macros, links };
   draft = null;
   pendingOpen = { restorePosition: restorePosition ?? null };
   render(source, name, payload, { reload: false, restorePosition: restorePosition ?? null });
@@ -52,9 +58,9 @@ export function openDocument({ source, name, contextId: nextContextId, revision,
  * Re-renders the open document after it or its folds changed on disk, keeping folds and
  * position. Unsaved editor text stays on screen; only the folds come from the new version.
  */
-export function reloadDocument({ source, name, revision, macros, proofFold: payload }) {
+export function reloadDocument({ source, name, revision, macros, links, proofFold: payload }) {
   if (typeof source !== "string" || !current) return;
-  current = { source, name, payload, revision, macros };
+  current = { source, name, payload, revision, macros, links };
   const shown = draft ?? source;
   // A reload that overtakes an unfinished open replaces it, keeping where it was going.
   if (pendingOpen) {
@@ -103,8 +109,9 @@ async function render(source, name, payload, { reload, restorePosition }) {
 
   try {
     const renderer = await loadRenderer();
+    const yamlView = isYamlName(name) ? await loadYamlView() : null;
     if (generation !== renderGeneration) return;
-    renderInto(source, typeof name === "string" ? name : "Untitled.md", renderer, payload, reload);
+    renderInto(source, typeof name === "string" ? name : "Untitled.md", renderer, yamlView, payload, reload);
   } catch (error) {
     if (generation !== renderGeneration) return;
     pendingOpen = null;
@@ -133,10 +140,11 @@ function documentMacros({ compileMacros }) {
   return compiledMacros.macros;
 }
 
-function renderInto(source, name, renderer, payload, reload) {
+/** Renders Markdown, or with `yamlView` lays out YAML; either way links and math get the same treatment. */
+function renderInto(source, name, renderer, yamlView, payload, reload) {
   const macros = documentMacros(renderer);
   const renderMarkdown = (text, options) => renderer.renderMarkdown(text, { ...options, macros });
-  const nextProofFold = createProofFoldIndex(payload);
+  const nextProofFold = yamlView ? null : createProofFoldIndex(payload);
   if (!reload || nextProofFold?.entry !== proofFold?.entry) expandedFoldKeys = new Set();
   proofFold = nextProofFold;
   activeFoldForCollapse = null;
@@ -145,7 +153,17 @@ function renderInto(source, name, renderer, payload, reload) {
   elements.brandName.textContent = product;
   setEmptyStateVisible(false);
   const entryId = proofFold?.entry ?? null;
-  elements.preview.innerHTML = renderMarkdown(source, { documentId: entryId, instanceId: ++renderInstance });
+  elements.preview.classList.toggle("yaml-document", Boolean(yamlView));
+  if (yamlView) {
+    yamlView.renderYaml(elements.preview, source, {
+      markdown: (text) => renderMarkdown(text, { instanceId: ++renderInstance }),
+      inline: (text) => renderer.renderMarkdownInline(text, { instanceId: ++renderInstance, macros }),
+      links: current?.links,
+      reload,
+    });
+  } else {
+    elements.preview.innerHTML = renderMarkdown(source, { documentId: entryId, instanceId: ++renderInstance });
+  }
   elements.documentName.textContent = name;
 
   enhance(elements.preview, {
@@ -458,6 +476,7 @@ export function showEmptyState() {
   elements.proofFoldCollapseButton.hidden = true;
   elements.brandName.textContent = "ProofMD";
   elements.preview.replaceChildren();
+  elements.preview.classList.remove("yaml-document");
   elements.documentName.textContent = "No document open";
   document.title = "ProofMD";
   setEmptyStateVisible(true);
@@ -480,7 +499,7 @@ function showRenderError(error) {
 
 /**
  * Every link click is handled here: the WebView itself only ever shows the viewer page.
- * Same-document fragments scroll, Markdown files open through the host, and web and mail
+ * Same-document fragments scroll, documents open through the host, and web and mail
  * addresses open in the system's apps.
  */
 function handleLinkClick(event) {
@@ -506,7 +525,7 @@ function handleLinkClick(event) {
   event.preventDefault();
   if (kind === "external") {
     post("open-external-link", { href });
-  } else if (kind === "markdown" && primary) {
+  } else if (kind === "document" && primary) {
     post("open-markdown-link", {
       href,
       sourceDocument: link.dataset.sourceDocument ?? null,
