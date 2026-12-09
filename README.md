@@ -14,6 +14,8 @@ everything locally and reloads a document as soon as the file changes on disk.
   `\[...\]` or `$$...$$`, rendered with KaTeX
 - Footnotes, and empty HTML anchors such as `<a id="limits"></a>` as targets
   for links like `[Limits](#limits)`
+- Typed statement blocks written as Pandoc fenced divs, such as
+  `::: theorem` ... `:::`, shown like a paper's theorem environments (see below)
 - Relative links to other Markdown files open in the same window, and
   Backspace returns to the previous document at the same reading position
 - ProofFold documents, whose folded passages expand in place (see below)
@@ -70,6 +72,27 @@ ProofMD opens `.yaml` and `.yml` files as documents to skim:
 
 Editing, **Copy source**, and reloading on change work as for Markdown. A file
 that cannot be parsed shows the error and its source.
+
+## Statement blocks
+
+A Pandoc fenced div gives a passage a type:
+
+```markdown
+::: theorem
+**Theorem A (convolution).** The universal set of $\mathcal C_\mu$ is $\mathcal U$.
+:::
+```
+
+- Definition, lemma, proposition, theorem, corollary, and conjecture blocks
+  are framed; remark, note, example, and question blocks are shaded. The type
+  is case-insensitive, and `::: {.theorem}` is the same as `::: theorem`.
+- The content is ordinary Markdown: several paragraphs, lists, display
+  mathematics, and footnotes stay in the block. The label, such as
+  **Theorem A.**, is written by the author; blocks are not numbered.
+- Blocks nest: a line of colons without a type closes the innermost open
+  block, so the outer fence is usually written longer (`::::`) to read well.
+- A block of any other type is shown with a dashed frame naming its type, and
+  a block without a closing `:::` runs to the end of the document and says so.
 
 ## Math macros
 

@@ -3,6 +3,7 @@ import katex from "katex";
 import footnotePlugin from "markdown-it-footnote";
 import { anchorPlugin } from "./anchor-plugin.js";
 import { commentPlugin } from "./comment-plugin.js";
+import { fencedDivPlugin } from "./fenced-div-plugin.js";
 import { macroDefinitions } from "./macros.js";
 import { mathPlugin } from "./math-plugin.js";
 import { sourceMapPlugin } from "./source-map-plugin.js";
@@ -12,6 +13,7 @@ const markdown = new MarkdownIt({ html: false, linkify: true })
   .use(footnotePlugin)
   .use(anchorPlugin)
   .use(commentPlugin)
+  .use(fencedDivPlugin)
   .use(sourceMapPlugin)
   .use(fileNamePlugin);
 

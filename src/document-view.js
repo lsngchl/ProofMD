@@ -447,7 +447,11 @@ export function documentBlockTops() {
 export function sourceLineOf(node) {
   const element = node instanceof Element ? node : node?.parentElement;
   if (!element || !elements.preview.contains(element)) return null;
-  const block = documentSourceBlocks().find((candidate) => candidate.contains(element));
+  // Outside every innermost block, such as on a statement block's border, the nearest
+  // enclosing block of the document itself counts.
+  const enclosing = element.closest(SOURCE_BLOCK_SELECTOR);
+  const block = documentSourceBlocks().find((candidate) => candidate.contains(element)) ??
+    (enclosing && !enclosing.closest(".proof-fold-content") ? enclosing : null);
   return block ? sourceRange(block)?.startLine ?? null : null;
 }
 
