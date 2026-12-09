@@ -18,7 +18,7 @@
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <!-- The single source of the release version; README.md names the latest release. -->
-    <Version>2.1.1</Version>
+    <Version>2.2.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Authors>ProofMD</Authors>
     <Description>A local Markdown viewer with LaTeX mathematics.</Description>
