@@ -28,6 +28,10 @@ let shownSource = null;
 let compiledMacros = null;
 let proofFold = null;
 let expandedFoldKeys = new Set();
+// Steps blocks the reader opened, kept open when the document is rendered again.
+let expandedStepsKeys = new Set();
+// Steps blocks opened only for printing, closed again afterwards.
+let stepsOpenedForPrint = [];
 const foldLoaders = new WeakMap();
 let activeFoldForCollapse = null;
 let collapseFrame = null;
@@ -148,7 +152,10 @@ function renderInto(source, name, renderer, yamlView, payload, reload) {
   const macros = documentMacros(renderer);
   const renderMarkdown = (text, options) => renderer.renderMarkdown(text, { ...options, macros });
   const nextProofFold = yamlView ? null : createProofFoldIndex(payload);
-  if (!reload || nextProofFold?.entry !== proofFold?.entry) expandedFoldKeys = new Set();
+  if (!reload || nextProofFold?.entry !== proofFold?.entry) {
+    expandedFoldKeys = new Set();
+    expandedStepsKeys = new Set();
+  }
   proofFold = nextProofFold;
   activeFoldForCollapse = null;
 
@@ -203,7 +210,32 @@ function enhance(container, { documentId, ancestry, keyPrefix, renderMarkdown })
     if (linkKind(link.getAttribute("href")) === "external") appendExternalLinkIcon(link);
   }
 
+  let stepsOrdinal = 0;
+  for (const steps of ownSteps(container)) {
+    const key = `${keyPrefix}/steps:${stepsOrdinal++}`;
+    if (expandedStepsKeys.has(key)) steps.open = true;
+    steps.addEventListener("toggle", () => {
+      if (steps.open) expandedStepsKeys.add(key);
+      else expandedStepsKeys.delete(key);
+      scheduleMathTagLayout();
+    });
+  }
+
   scheduleMathTagLayout();
+}
+
+/** Steps blocks that belong directly to `container` (the document, or one fold's content). */
+function ownSteps(container) {
+  return [...container.querySelectorAll("details.statement-steps")].filter(
+    (details) => (details.parentElement.closest(".proof-fold-content") ?? elements.preview) === container,
+  );
+}
+
+/** Opens every steps block and fold that hides `element`. */
+function revealElement(element) {
+  for (let details = element.parentElement?.closest("details"); details; details = details.parentElement?.closest("details")) {
+    if (elements.preview.contains(details)) details.open = true;
+  }
 }
 
 function appendExternalLinkIcon(link) {
@@ -424,9 +456,10 @@ export function restoreDocumentPosition(position) {
 
   let top = position.scrollY;
   if (Number.isInteger(position.sourceLine) && Number.isFinite(position.offset)) {
+    // Blocks inside a closed steps block are not laid out and cannot anchor the position.
     const candidates = documentSourceBlocks()
       .map((element) => ({ element, range: sourceRange(element) }))
-      .filter(({ range }) => range);
+      .filter(({ element, range }) => range && element.getClientRects().length > 0);
     const anchor = chooseAnchor(candidates, position.sourceLine);
     if (anchor) top = window.scrollY + anchor.element.getBoundingClientRect().top - position.offset;
   }
@@ -480,6 +513,7 @@ export function showEmptyState() {
   shownSource = null;
   proofFold = null;
   expandedFoldKeys = new Set();
+  expandedStepsKeys = new Set();
   activeFoldForCollapse = null;
   elements.proofFoldCollapseButton.hidden = true;
   elements.brandName.textContent = "ProofMD";
@@ -527,6 +561,7 @@ function handleLinkClick(event) {
     event.preventDefault();
     if (target && elements.preview.contains(target)) {
       jumpOrigins.push(currentDocumentPosition());
+      revealElement(target);
       target.scrollIntoView({ block: "start" });
     } else {
       announce("This link's target is not in the document.");
@@ -567,4 +602,13 @@ export function initDocumentView({ onProofFoldMapChange }) {
     scheduleMathTagLayout();
   });
   document.fonts?.ready.then(scheduleMathTagLayout);
+  // Paper shows every step.
+  window.addEventListener("beforeprint", () => {
+    stepsOpenedForPrint = [...elements.preview.querySelectorAll("details.statement-steps:not([open])")];
+    for (const steps of stepsOpenedForPrint) steps.open = true;
+  });
+  window.addEventListener("afterprint", () => {
+    for (const steps of stepsOpenedForPrint) steps.open = false;
+    stepsOpenedForPrint = [];
+  });
 }

@@ -91,6 +91,10 @@ A Pandoc fenced div gives a passage a type:
   **Theorem A.**, is written by the author; blocks are not numbered.
 - Blocks nest: a line of colons without a type closes the innermost open
   block, so the outer fence is usually written longer (`::::`) to read well.
+- A `steps` block folds: only its first paragraph shows until it is clicked,
+  and the rest, usually the statements that prove the one above it, opens
+  below. A link to a target inside opens it; printing shows every step, and an
+  opened block stays open while the document changes.
 - A block of any other type is shown with a dashed frame naming its type, and
   a block without a closing `:::` runs to the end of the document and says so.
 

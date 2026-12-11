@@ -123,3 +123,45 @@ test("leaves other colon lines as text", () => {
   assert.equal(statements(render(":: theorem")).length, 0);
   assert.equal(statements(render("    ::: theorem")).length, 0);
 });
+
+test("folds a steps block under its first paragraph", () => {
+  const html = render([
+    ":::: steps",
+    "**Key steps.** It follows from $x$.",
+    "",
+    "::: lemma",
+    "**Lemma 1.** First.",
+    ":::",
+    "::::",
+  ]);
+  assert.match(html, /^<details class="statement statement-steps" data-statement-type="steps"/u);
+  assert.doesNotMatch(html, /<details[^>]* open/u);
+  assert.match(html, /<summary[^>]*><strong>Key steps\.<\/strong> It follows from <span class="math-inline">/u);
+  assert.match(html, /<\/summary>\n<div class="statement statement-formal" data-statement-type="lemma"/u);
+  assert.match(html, /<\/div>\n<\/details>\n$/u);
+});
+
+test("gives a steps block that starts with a statement a plain summary", () => {
+  const html = render(["::: steps", "::: lemma", "First.", ":::", ":::"]);
+  assert.match(html, /<details[^>]*>\n<summary class="statement-steps-default">Steps<\/summary>\n<div class="statement statement-formal"/u);
+  assert.equal(count(html, /<summary/gu), 1);
+});
+
+test("nests steps blocks", () => {
+  const html = render([
+    "::::: steps",
+    "Outer.",
+    "",
+    ":::: steps",
+    "Inner.",
+    "",
+    "::: lemma",
+    "Deep.",
+    ":::",
+    "::::",
+    ":::::",
+  ]);
+  assert.equal(count(html, /<details class="statement statement-steps"/gu), 2);
+  assert.match(html, /<summary[^>]*>Outer\.<\/summary>\n<details[^>]*>\n<summary[^>]*>Inner\.<\/summary>/u);
+  assert.match(html, /Deep\.<\/p>\n<\/div>\n<\/details>\n<\/details>/u);
+});

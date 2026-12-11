@@ -2,6 +2,8 @@
 export const FORMAL_TYPES = new Set(["definition", "lemma", "proposition", "theorem", "corollary", "conjecture"]);
 /** Statement types laid out as commentary around them. */
 export const COMMENTARY_TYPES = new Set(["remark", "note", "example", "question"]);
+/** The collapsible type: its first paragraph stays visible and the rest folds away. */
+export const STEPS_TYPE = "steps";
 
 // `::: theorem`, `::: {.theorem}`, optionally followed by more colons, as in Pandoc.
 const OPENER = /^:{3,}[\t ]*(?:([A-Za-z][\w-]*)|\{[\t ]*\.([A-Za-z][\w-]*)[\t ]*\})[\t ]*:*[\t ]*$/u;
@@ -29,13 +31,15 @@ export function fencedDivPlugin(markdown) {
     const notice = token.meta.kind === "unknown"
       ? `<p class="statement-notice">Unknown block type “${markdown.utils.escapeHtml(token.meta.type)}”</p>\n`
       : "";
-    return `<div${renderer.renderAttrs(token)}>\n${notice}`;
+    const summary = token.meta.defaultSummary ? '<summary class="statement-steps-default">Steps</summary>\n' : "";
+    return `<${token.tag}${renderer.renderAttrs(token)}>\n${summary}${notice}`;
   };
   markdown.renderer.rules.proofmd_fenced_div_close = (tokens, index) => {
-    const notice = tokens[index].meta.unclosed
+    const token = tokens[index];
+    const notice = token.meta.unclosed
       ? '<p class="statement-notice">This block has no closing <code>:::</code> line.</p>\n'
       : "";
-    return `${notice}</div>\n`;
+    return `${notice}</${token.tag}>\n`;
   };
 }
 
@@ -46,6 +50,7 @@ function lineText(state, line) {
 function statementKind(type) {
   if (FORMAL_TYPES.has(type)) return "formal";
   if (COMMENTARY_TYPES.has(type)) return "commentary";
+  if (type === STEPS_TYPE) return "steps";
   return "unknown";
 }
 
@@ -59,7 +64,8 @@ function fencedDivRule(state, startLine, endLine, silent) {
   const kind = statementKind(type);
   const { line: closeLine, closed } = findClosingLine(state, startLine + 1, endLine);
 
-  const open = state.push("proofmd_fenced_div_open", "div", 1);
+  const tag = kind === "steps" ? "details" : "div";
+  const open = state.push("proofmd_fenced_div_open", tag, 1);
   open.block = true;
   open.markup = ":::";
   open.info = type;
@@ -73,16 +79,30 @@ function fencedDivRule(state, startLine, endLine, silent) {
   const lineMax = state.lineMax;
   state.parentType = "proofmd_fenced_div";
   state.lineMax = closeLine;
+  const openIndex = state.tokens.length - 1;
   state.md.block.tokenize(state, startLine + 1, closeLine);
   state.parentType = parentType;
   state.lineMax = lineMax;
+  if (kind === "steps") useFirstParagraphAsSummary(state.tokens, openIndex);
 
-  const close = state.push("proofmd_fenced_div_close", "div", -1);
+  const close = state.push("proofmd_fenced_div_close", tag, -1);
   close.block = true;
   close.markup = ":::";
   close.meta = { unclosed: !closed };
   state.line = closed ? closeLine + 1 : closeLine;
   return true;
+}
+
+/** A steps block opens on its first paragraph, or on a plain "Steps" when it starts otherwise. */
+function useFirstParagraphAsSummary(tokens, openIndex) {
+  const first = tokens[openIndex + 1];
+  const closing = tokens[openIndex + 3];
+  if (first?.type === "paragraph_open" && closing?.type === "paragraph_close") {
+    first.tag = "summary";
+    closing.tag = "summary";
+  } else {
+    tokens[openIndex].meta.defaultSummary = true;
+  }
 }
 
 /**

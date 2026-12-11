@@ -1086,6 +1086,69 @@ a:focus-visible {
   border: 1px dashed var(--danger);
 }
 
+/* A steps block shows its first paragraph and folds the statements under it. */
+.markdown-body .statement-steps {
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 25%, var(--surface));
+}
+
+.markdown-body .statement-steps[open] {
+  padding-bottom: 0.9em;
+}
+
+.markdown-body .statement-steps > summary {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 0.75em 1.15em 0.75em 2.75em;
+  border-radius: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.markdown-body .statement-steps > summary::-webkit-details-marker {
+  display: none;
+}
+
+.markdown-body .statement-steps > summary::before {
+  content: "›";
+  position: absolute;
+  top: calc(0.75em + 0.875em - 10px);
+  left: 0.95em;
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 1.2rem;
+  line-height: 1;
+  transition: transform 140ms ease;
+}
+
+.markdown-body .statement-steps[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.markdown-body .statement-steps > summary:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.markdown-body .statement-steps > :not(summary) {
+  margin-right: 1.15em;
+  margin-left: 1.15em;
+}
+
+.markdown-body .statement-steps-default {
+  color: var(--accent-strong);
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.87rem;
+  font-weight: 700;
+}
+
 .markdown-body .statement-notice {
   color: var(--danger);
   font-family:
@@ -1647,6 +1710,14 @@ noscript {
   .markdown-body .statement {
     break-inside: avoid;
     print-color-adjust: exact;
+  }
+
+  .markdown-body .statement-steps > summary::before {
+    display: none;
+  }
+
+  .markdown-body .statement-steps > summary {
+    padding-left: 1.15em;
   }
 
   .topbar,
