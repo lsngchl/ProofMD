@@ -336,15 +336,16 @@ a:focus-visible {
   }
 }
 
+/* The document fills the window below the top bar; its text column keeps the only margin. */
 .app-shell {
-  width: min(100% - 32px, 980px);
-  margin: 44px auto 80px;
+  width: 100%;
+  margin: 0;
 }
 
 /* Editing: the source is fixed on the left, and the document keeps scrolling the window. */
 .is-editing .app-shell {
   width: auto;
-  margin: 24px 16px 80px calc(50% + 12px);
+  margin: 0 0 0 50%;
 }
 
 .editor-pane {
@@ -432,10 +433,7 @@ a:focus-visible {
 
 .document-card {
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 16px;
   background: var(--surface);
-  box-shadow: var(--shadow);
 }
 
 .document-toolbar {
@@ -451,7 +449,7 @@ a:focus-visible {
 
 .document-content {
   position: relative;
-  min-height: 68vh;
+  min-height: calc(100vh - 130px);
   background: var(--surface);
 }
 
@@ -1541,17 +1539,6 @@ noscript {
   .open-button {
     min-height: 36px;
     padding: 8px 12px;
-  }
-
-  .app-shell {
-    width: 100%;
-    margin: 0;
-  }
-
-  .document-card {
-    border-width: 0;
-    border-radius: 0;
-    box-shadow: none;
   }
 
   .document-toolbar {

@@ -18,6 +18,8 @@ let yamlViewPromise = null;
 let renderGeneration = 0;
 let renderInstance = 0;
 let pendingOpen = null;
+// Reading positions to return to, one for each jump to a target in the open document.
+let jumpOrigins = [];
 let contextId = null;
 // The open document as the host last sent it, and the editor's unsaved text shown instead.
 let current = null;
@@ -50,6 +52,7 @@ export function openDocument({ source, name, contextId: nextContextId, revision,
   contextId = Number.isInteger(nextContextId) ? nextContextId : null;
   current = { source, name, payload, revision, macros, links };
   draft = null;
+  jumpOrigins = [];
   pendingOpen = { restorePosition: restorePosition ?? null };
   render(source, name, payload, { reload: false, restorePosition: restorePosition ?? null });
 }
@@ -470,6 +473,7 @@ function setEmptyStateVisible(visible) {
 export function showEmptyState() {
   ++renderGeneration;
   pendingOpen = null;
+  jumpOrigins = [];
   contextId = null;
   current = null;
   draft = null;
@@ -520,9 +524,13 @@ function handleLinkClick(event) {
     } catch {
       // A malformed fragment has no target.
     }
-    if (target && elements.preview.contains(target)) return;
     event.preventDefault();
-    announce("This link's target is not in the document.");
+    if (target && elements.preview.contains(target)) {
+      jumpOrigins.push(currentDocumentPosition());
+      target.scrollIntoView({ block: "start" });
+    } else {
+      announce("This link's target is not in the document.");
+    }
     return;
   }
 
@@ -538,6 +546,14 @@ function handleLinkClick(event) {
   } else if (kind === "other" && primary) {
     announce("ProofMD cannot open this kind of link.");
   }
+}
+
+/** Returns to where the last jump within the open document started; false if there was none. */
+export function returnFromJump() {
+  const origin = jumpOrigins.pop();
+  if (!origin) return false;
+  restoreDocumentPosition(origin);
+  return true;
 }
 
 export function initDocumentView({ onProofFoldMapChange }) {

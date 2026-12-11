@@ -4,6 +4,7 @@ import {
   initDocumentView,
   openDocument,
   reloadDocument,
+  returnFromJump,
   revealFoldPath,
   showEmptyState,
 } from "./document-view.js";
@@ -66,7 +67,7 @@ function handleKey(event) {
       elements.keyGuidePanel.hidden && !isEditable(event.target)) {
     event.preventDefault();
     closeMap();
-    post("go-back");
+    if (!returnFromJump()) post("go-back");
   }
 }
 

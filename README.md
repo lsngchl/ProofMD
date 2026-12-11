@@ -13,7 +13,7 @@ everything locally and reloads a document as soon as the file changes on disk.
 - Inline mathematics with `\(...\)` or `$...$`, display mathematics with
   `\[...\]` or `$$...$$`, rendered with KaTeX
 - Footnotes, and empty HTML anchors such as `<a id="limits"></a>` as targets
-  for links like `[Limits](#limits)`
+  for links like `[Limits](#limits)`; Backspace returns to where the link was
 - Typed statement blocks written as Pandoc fenced divs, such as
   `::: theorem` ... `:::`, shown like a paper's theorem environments (see below)
 - Relative links to other Markdown files open in the same window, and
@@ -29,7 +29,7 @@ everything locally and reloads a document as soon as the file changes on disk.
 | Key | Action |
 |---|---|
 | `M` | Open or close the fold map of a ProofFold document |
-| `Backspace` or `,` | Return to the previous document |
+| `Backspace` or `,` | Return to where the last link was followed: the previous place in the document, or the previous document |
 | `Esc` | Close the fold map or the keyboard guide |
 | `Ctrl+O` | Open a Markdown or YAML file |
 | `Ctrl+E` | Open or close the source editor |
