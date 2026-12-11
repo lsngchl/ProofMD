@@ -62,6 +62,12 @@ function blockAnchorRule(state, startLine, endLine, silent) {
   return true;
 }
 
+/** The element id of the `count`-th anchor `originalId` in the render with id `docId`. */
+export function scopedAnchorId(docId, originalId, count = 1) {
+  const encodedId = Array.from(originalId, (character) => character.codePointAt(0).toString(16)).join("-");
+  return `proofmd-anchor-${docId ?? "document"}--${encodedId}${count > 1 ? `--${count}` : ""}`;
+}
+
 function scopeAnchorLinks(state) {
   const tokens = [];
   function collect(children, inImage = false) {
@@ -79,12 +85,9 @@ function scopeAnchorLinks(state) {
   for (const token of tokens) {
     if (token.type !== "proofmd_anchor") continue;
     const originalId = token.meta.anchorId;
-    const encodedId = Array.from(originalId, (character) =>
-      character.codePointAt(0).toString(16),
-    ).join("-");
     const count = (counts.get(originalId) ?? 0) + 1;
     counts.set(originalId, count);
-    const id = `proofmd-anchor-${state.env.docId ?? "document"}--${encodedId}${count > 1 ? `--${count}` : ""}`;
+    const id = scopedAnchorId(state.env.docId, originalId, count);
     token.attrSet("id", id);
     if (!anchors.has(originalId)) anchors.set(originalId, id);
   }

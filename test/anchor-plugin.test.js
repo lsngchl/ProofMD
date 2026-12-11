@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderMarkdown } from "../src/renderer.js";
+import { anchorElementId, renderMarkdown } from "../src/renderer.js";
 
 function anchorIds(html) {
   return [...html.matchAll(/<a\b[^>]*\bid="(proofmd-anchor-[^"]+)"[^>]*><\/a>/gu)]
@@ -239,4 +239,14 @@ test("does not create targets inside Markdown links or image alt text", () => {
   assert.match(html, /alt="&lt;a id=&quot;image-alt&quot;&gt;&lt;\/a&gt;"/);
   assert.match(html, /href="#link-label"/);
   assert.match(html, /href="#image-alt"/);
+});
+
+test("names the element id of an anchor for a link from another document", () => {
+  const options = { documentId: "notes/main.md", instanceId: 7 };
+  const html = renderMarkdown('**<a id="theorem-a"></a>Theorem A.** Text.\n\n<a id="theorem-a"></a>', options);
+  const ids = anchorIds(html);
+
+  assert.equal(ids.length, 2);
+  assert.equal(anchorElementId("theorem-a", options), ids[0]);
+  assert.notEqual(anchorElementId("theorem-a", { ...options, instanceId: 8 }), ids[0]);
 });

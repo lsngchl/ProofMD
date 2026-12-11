@@ -108,7 +108,8 @@ internal sealed class ViewerSession
             string? target = MarkdownPaths.ResolveLink(sourcePath, href);
             if (target is not null)
             {
-                await OpenCoreAsync(target, OpenReason.Link, historyPosition: position);
+                await OpenCoreAsync(target, OpenReason.Link, historyPosition: position,
+                    fragment: MarkdownPaths.LinkFragment(href));
             }
         });
 
@@ -338,7 +339,8 @@ internal sealed class ViewerSession
         string path,
         OpenReason reason,
         DocumentPosition? historyPosition = null,
-        DocumentPosition? restorePosition = null)
+        DocumentPosition? restorePosition = null,
+        string? fragment = null)
     {
         string fullPath;
         string source;
@@ -385,12 +387,13 @@ internal sealed class ViewerSession
             _history.Push(new DocumentHistoryEntry(previous, historyPosition));
         }
 
-        PostOpenMarkdown(restorePosition);
+        PostOpenMarkdown(restorePosition, fragment);
         DocumentChanged?.Invoke();
         return OpenResult.Opened;
     }
 
-    private void PostOpenMarkdown(DocumentPosition? restorePosition)
+    /// <summary>Sends the current document; the viewer shows the anchor <paramref name="fragment"/>, else <paramref name="restorePosition"/>.</summary>
+    private void PostOpenMarkdown(DocumentPosition? restorePosition, string? fragment)
     {
         _post(new
         {
@@ -402,6 +405,7 @@ internal sealed class ViewerSession
             macros = _macros,
             links = _links,
             restorePosition,
+            fragment,
             proofFold = ProofFold?.ToMessage(),
         });
     }

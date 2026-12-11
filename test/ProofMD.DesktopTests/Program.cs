@@ -64,6 +64,12 @@ static Task TestMarkdownPaths(string root)
     {
         Assert(MarkdownPaths.ResolveLink(source, href) is null, $"'{href}' is not a relative Markdown link.");
     }
+    Assert(MarkdownPaths.LinkFragment("Target%20File.md#theorem%20A") == "theorem A" &&
+        MarkdownPaths.LinkFragment("target.md?x=1#part") == "part" &&
+        MarkdownPaths.LinkFragment("target.md") is null &&
+        MarkdownPaths.LinkFragment("target.md#") is null &&
+        MarkdownPaths.LinkFragment(null) is null,
+        "A link's fragment should be decoded, and absent when empty.");
     Assert(MarkdownPaths.IsWithin(root, target) && !MarkdownPaths.IsWithin(Path.Combine(root, "notes"), Path.Combine(root, "other")),
         "IsWithin should accept descendants only.");
     return Task.CompletedTask;
@@ -202,13 +208,18 @@ static async Task TestSessionNavigation(string root)
     await probe.Session.OpenLinkAsync("chapter.md", sourceDocument: null, position);
     Assert(probe.Session.CurrentPath == chapter && probe.Session.HistoryCount == 1,
         "Following a link should open its target, with its on-disk name, and remember where the reader was.");
+    Assert(probe.Last("open-markdown").GetProperty("fragment").ValueKind == JsonValueKind.Null,
+        "A link without a fragment should send none.");
 
     await probe.Session.OpenLinkAsync("paper.pdf", null, position);
     await probe.Session.OpenLinkAsync("missing.md", null, position);
     Assert(probe.Session.CurrentPath == chapter && probe.Errors.Count == 1 && probe.Session.HistoryCount == 1,
         "Failed links should leave the open document and history unchanged.");
 
-    await probe.Session.OpenLinkAsync("sub/appendix.md", null, null);
+    await probe.Session.OpenLinkAsync("sub/appendix.md#part%202", null, null);
+    Assert(probe.Session.CurrentPath == appendix &&
+        probe.Last("open-markdown").GetProperty("fragment").GetString() == "part 2",
+        "A link's fragment should go to the viewer with the document it opens.");
     await probe.Session.OpenLinkAsync("../start.md", null, null);
     Assert(probe.Session.CurrentPath == start && probe.Session.HistoryCount == 3, "Each followed link should add to history.");
 

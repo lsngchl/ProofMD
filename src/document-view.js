@@ -18,6 +18,8 @@ let yamlViewPromise = null;
 let renderGeneration = 0;
 let renderInstance = 0;
 let pendingOpen = null;
+// The render options of the open Markdown document itself, which fix its anchors' ids.
+let entryAnchorScope = null;
 // Reading positions to return to, one for each jump to a target in the open document.
 let jumpOrigins = [];
 let contextId = null;
@@ -50,15 +52,21 @@ function loadYamlView() {
 
 // Rendering --------------------------------------------------------------------------
 
-/** Shows a document the host opened, optionally at a remembered reading position. */
-export function openDocument({ source, name, contextId: nextContextId, revision, macros, links, restorePosition, proofFold: payload }) {
+/**
+ * Shows a document the host opened, at the anchor `fragment` when the link that opened it
+ * named one, else optionally at a remembered reading position.
+ */
+export function openDocument({ source, name, contextId: nextContextId, revision, macros, links, restorePosition, fragment, proofFold: payload }) {
   if (typeof source !== "string") return;
   contextId = Number.isInteger(nextContextId) ? nextContextId : null;
   current = { source, name, payload, revision, macros, links };
   draft = null;
   jumpOrigins = [];
-  pendingOpen = { restorePosition: restorePosition ?? null };
-  render(source, name, payload, { reload: false, restorePosition: restorePosition ?? null });
+  pendingOpen = {
+    restorePosition: restorePosition ?? null,
+    fragment: typeof fragment === "string" && fragment ? fragment : null,
+  };
+  render(source, name, payload, { reload: false, ...pendingOpen });
 }
 
 /**
@@ -71,7 +79,7 @@ export function reloadDocument({ source, name, revision, macros, links, proofFol
   const shown = draft ?? source;
   // A reload that overtakes an unfinished open replaces it, keeping where it was going.
   if (pendingOpen) {
-    render(shown, name, payload, { reload: false, restorePosition: pendingOpen.restorePosition });
+    render(shown, name, payload, { reload: false, ...pendingOpen });
   } else {
     render(shown, name, payload, { reload: true, restorePosition: currentDocumentPosition() });
   }
@@ -106,7 +114,7 @@ export function showDraft(text) {
   });
 }
 
-async function render(source, name, payload, { reload, restorePosition }) {
+async function render(source, name, payload, { reload, restorePosition, fragment = null }) {
   const generation = ++renderGeneration;
   shownSource = source;
   if (!reload) {
@@ -114,8 +122,9 @@ async function render(source, name, payload, { reload, restorePosition }) {
     await waitForPaint();
   }
 
+  let renderer;
   try {
-    const renderer = await loadRenderer();
+    renderer = await loadRenderer();
     const yamlView = isYamlName(name) ? await loadYamlView() : null;
     if (generation !== renderGeneration) return;
     renderInto(source, typeof name === "string" ? name : "Untitled.md", renderer, yamlView, payload, reload);
@@ -137,7 +146,21 @@ async function render(source, name, payload, { reload, restorePosition }) {
 
   pendingOpen = null;
   setLoading(false);
-  if (restorePosition) restoreDocumentPosition(restorePosition);
+  if (fragment) showEntryAnchor(renderer, fragment);
+  else if (restorePosition) restoreDocumentPosition(restorePosition);
+}
+
+/** Scrolls to the anchor `id` of the open document itself, opening the blocks around it. */
+function showEntryAnchor(renderer, id) {
+  const target = entryAnchorScope
+    ? document.getElementById(renderer.anchorElementId(id, entryAnchorScope))
+    : null;
+  if (!target || !elements.preview.contains(target)) {
+    announce("This link's target is not in the document.");
+    return;
+  }
+  revealElement(target);
+  target.scrollIntoView({ block: "start" });
 }
 
 /** The user's macros compiled for KaTeX, compiled again only when their text changes. */
@@ -171,8 +194,10 @@ function renderInto(source, name, renderer, yamlView, payload, reload) {
       links: current?.links,
       reload,
     });
+    entryAnchorScope = null;
   } else {
-    elements.preview.innerHTML = renderMarkdown(source, { documentId: entryId, instanceId: ++renderInstance });
+    entryAnchorScope = { documentId: entryId, instanceId: ++renderInstance };
+    elements.preview.innerHTML = renderMarkdown(source, entryAnchorScope);
   }
   elements.documentName.textContent = name;
 

@@ -1,7 +1,7 @@
 import MarkdownIt from "markdown-it";
 import katex from "katex";
 import footnotePlugin from "markdown-it-footnote";
-import { anchorPlugin } from "./anchor-plugin.js";
+import { anchorPlugin, scopedAnchorId } from "./anchor-plugin.js";
 import { commentPlugin } from "./comment-plugin.js";
 import { fencedDivPlugin } from "./fenced-div-plugin.js";
 import { macroDefinitions } from "./macros.js";
@@ -60,6 +60,11 @@ export function renderMarkdown(source, { documentId, instanceId, macros } = {}) 
     docId: renderDocumentId(documentId, instanceId),
     macros: { ...macros },
   });
+}
+
+/** The element id of the first anchor `id` in the render made with these options. */
+export function anchorElementId(id, { documentId, instanceId } = {}) {
+  return scopedAnchorId(renderDocumentId(documentId, instanceId), id);
 }
 
 /** Renders one line of Markdown without a surrounding paragraph, for titles and short values. */

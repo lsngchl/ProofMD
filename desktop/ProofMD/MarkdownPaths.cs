@@ -37,6 +37,21 @@ internal static class MarkdownPaths
     /// Resolves a relative link to a Markdown or YAML document, written in
     /// <paramref name="sourcePath"/>, to the on-disk path of its target, or returns null for anything else.
     /// </summary>
+    /// <summary>The decoded fragment of a link (the part after '#'), or null when it has none.</summary>
+    public static string? LinkFragment(string? href)
+    {
+        int start = href?.IndexOf('#') ?? -1;
+        if (start < 0 || start == href!.Length - 1) return null;
+        try
+        {
+            return Uri.UnescapeDataString(href[(start + 1)..]);
+        }
+        catch (UriFormatException)
+        {
+            return null;
+        }
+    }
+
     public static string? ResolveLink(string sourcePath, string? href)
     {
         if (string.IsNullOrWhiteSpace(href)) return null;
