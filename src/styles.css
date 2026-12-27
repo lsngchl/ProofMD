@@ -498,7 +498,7 @@ a:focus-visible {
 }
 
 .markdown-body {
-  max-width: 780px;
+  max-width: 1080px;
   min-height: 68vh;
   margin: 0 auto;
   padding: 64px 48px 86px;
