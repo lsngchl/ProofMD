@@ -28,9 +28,11 @@ Host (`desktop/ProofMD/`):
 - `DocumentReferences.cs` finds the files a YAML document names (such as
   `record: notes.md Claim 2`) and sends their links with it as `links`; the
   viewer links only those names.
-- `ProofFoldStructure.cs` loads the manifest and fold sources only.
-  `DocumentWatcher.cs` reports file changes. `DocumentFile.cs` reads documents
-  and saves edited text.
+- `DocumentInputs.cs` reads the files a Markdown document brings in with `\input`,
+  recursively, and sends them with it as `inputs`. It follows every `\input{...}`
+  in the text and resolves the paths; the viewer decides which are shown.
+- `DocumentWatcher.cs` reports changes to the document and those files, missing
+  ones included. `DocumentFile.cs` reads documents and saves edited text.
 - Saving writes only the session's current document; the viewer sends text, never
   a path. Unsaved editor text (`editor-draft`) is held by the session, which asks
   before anything would drop it.
@@ -38,19 +40,19 @@ Host (`desktop/ProofMD/`):
 Viewer (`src/`):
 
 - `main.js` (startup, keys, host messages), `document-view.js` (rendering,
-  folds, link clicks, reading position), `editor-view.js` (the source editor, a
-  plain textarea), `map-view.js`, `yaml-view.js` (YAML documents), and `ui.js`
+  files brought in, link clicks, reading position), `editor-view.js` (the source editor, a
+  plain textarea), `yaml-view.js` (YAML documents), and `ui.js`
   (elements, host bridge).
 - A `.yaml` or `.yml` document is laid out by `yaml-layout.js` and shown by
   `yaml-view.js`, which renders every value with the same Markdown renderer and
-  inserts keys only as text. ProofFold is Markdown only.
+  inserts keys only as text. `\input` is Markdown only.
 - `renderer.js` builds the markdown-it pipeline from the plugins in `src/`.
-  The ProofFold map is derived in the viewer from the same parse
-  (`foldLinkTargets` and `buildProofFoldMap`), so the map and the rendered folds
-  cannot disagree. Do not add a second fold-link parser in the host.
+  `input-plugin.js` renders only the frame of an `\input` line; `document-view.js`
+  fills it from `inputs`, looking paths up by the names the host sends
+  (`inputs.js`), never resolving them itself.
 - Pure logic lives in modules without DOM access (`links.js`, `position.js`,
-  `editor-text.js`, `scroll-sync.js`, `macros.js`, `proof-fold.js`,
-  `map-layout.js`, `yaml-layout.js`, the plugins) and is covered by
+  `editor-text.js`, `scroll-sync.js`, `macros.js`, `inputs.js`,
+  `yaml-layout.js`, the plugins) and is covered by
   `test/*.test.js`.
 - The user's macro file (`UserProfile.MacrosPath`) travels with every document
   as `macros`; `renderer.compileMacros` turns it into KaTeX macros, and each

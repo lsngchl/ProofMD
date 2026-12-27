@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$ApplicationPath,
     [switch]$UseFileAssociation,
-    [string[]]$ProofFoldDocuments = @()
+    [string[]]$Documents = @()
 )
 
 Set-StrictMode -Version Latest
@@ -15,9 +15,9 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 # WebView2 profile, so the test neither disturbs the desktop nor touches user settings.
 $env:PROOFMD_OFFSCREEN = '1'
 
-function Wait-RenderedDocument($Process, [string]$DocumentPath, [string]$Product) {
+function Wait-RenderedDocument($Process, [string]$DocumentPath) {
     # The viewer assigns this title only after rendering and enhancing the body.
-    $expectedTitle = [IO.Path]::GetFileName($DocumentPath) + ' ' + [char]0x2014 + ' ' + $Product
+    $expectedTitle = [IO.Path]::GetFileName($DocumentPath) + ' ' + [char]0x2014 + ' ProofMD'
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt 20) {
         $Process.Refresh()
@@ -31,7 +31,7 @@ function Wait-RenderedDocument($Process, [string]$DocumentPath, [string]$Product
     throw "Rendering timed out for $DocumentPath. Window title: $($Process.MainWindowTitle)"
 }
 
-function Test-RenderedDocument([string]$DocumentPath, [string]$Product, [scriptblock]$AfterRender) {
+function Test-RenderedDocument([string]$DocumentPath) {
     $process = $null
     try {
         if ($UseFileAssociation) {
@@ -41,9 +41,8 @@ function Test-RenderedDocument([string]$DocumentPath, [string]$Product, [scriptb
             $process = Start-Process -FilePath $application -ArgumentList ('"{0}"' -f $DocumentPath) -PassThru
         }
         if ($null -eq $process) { throw "Windows did not return the process opening $DocumentPath" }
-        Wait-RenderedDocument $process $DocumentPath $Product
-        if ($AfterRender) { & $AfterRender $process }
-        Write-Host "Rendered: $DocumentPath ($Product)"
+        Wait-RenderedDocument $process $DocumentPath
+        Write-Host "Rendered: $DocumentPath"
     }
     finally {
         if ($null -ne $process) {
@@ -57,37 +56,27 @@ function Test-RenderedDocument([string]$DocumentPath, [string]$Product, [scriptb
 }
 
 try {
-    # Three windows cover what only the real app can show: the viewer starting in WebView2,
-    # ProofFold rendering and live reload (.md), ordinary Markdown (.markdown), and a YAML
-    # document, whose layout module loads separately.
-    # Manifest variations are covered by the desktop tests without opening windows.
-    $proofFoldDirectory = Join-Path $testRoot 'prooffold'
-    New-Item -ItemType Directory -Path (Join-Path $proofFoldDirectory 'folds') -Force | Out-Null
-    $proofFoldDocument = Join-Path $proofFoldDirectory 'main.md'
-    $manifestPath = Join-Path $proofFoldDirectory 'prooffold.json'
-    $validManifest = '{"formatVersion":1,"entry":"main.md"}'
-    [IO.File]::WriteAllText($proofFoldDocument, "# Rendering check`n`nThe body is \(x^2\).`n`n[Fold: step](folds/step.md `"fold`")`n", $utf8)
-    [IO.File]::WriteAllText((Join-Path $proofFoldDirectory 'folds\step.md'), 'Fold body.', $utf8)
-    [IO.File]::WriteAllText($manifestPath, $validManifest, $utf8)
-    Test-RenderedDocument $proofFoldDocument 'ProofFold' {
-        param($process)
-        [IO.File]::WriteAllText($manifestPath, '{', $utf8)
-        Wait-RenderedDocument $process $proofFoldDocument 'ProofMD'
-        [IO.File]::WriteAllText($manifestPath, $validManifest, $utf8)
-        Wait-RenderedDocument $process $proofFoldDocument 'ProofFold'
-        Write-Host 'Reloaded after the manifest was damaged and repaired.'
-    }
+    # Three windows cover what only the real app can show: the viewer starting in WebView2
+    # with a document that brings in files (.md), ordinary Markdown (.markdown), and a YAML
+    # document, whose layout module loads separately. Reading and watching the files is
+    # covered by the desktop tests without opening windows.
+    $contents = Join-Path $testRoot 'contents'
+    New-Item -ItemType Directory -Path $contents -Force | Out-Null
+    $inputDocument = Join-Path $testRoot 'main.md'
+    [IO.File]::WriteAllText($inputDocument, "# Rendering check`n`nThe body is \(x^2\).`n`n\input[Step `$x`$]{contents/step.md}`n`n\input{contents/step.md}`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $contents 'step.md'), 'A step.', $utf8)
+    Test-RenderedDocument $inputDocument
 
     $ordinaryDocument = Join-Path $testRoot 'ordinary.markdown'
     [IO.File]::WriteAllText($ordinaryDocument, "# Ordinary`n`nPlain Markdown with `$e^{i\pi}+1=0`$.`n", $utf8)
-    Test-RenderedDocument $ordinaryDocument 'ProofMD'
+    Test-RenderedDocument $ordinaryDocument
 
     $yamlDocument = Join-Path $testRoot 'topic.yaml'
     [IO.File]::WriteAllText($yamlDocument, "title: YAML check`nissues:`n  - id: A-1`n    state: open`n    question: Is `$x^2 \ge 0`$ in A-1?`n", $utf8)
-    Test-RenderedDocument $yamlDocument 'ProofMD'
+    Test-RenderedDocument $yamlDocument
 
-    foreach ($document in $ProofFoldDocuments) {
-        Test-RenderedDocument (Resolve-Path -LiteralPath $document).Path 'ProofFold'
+    foreach ($document in $Documents) {
+        Test-RenderedDocument (Resolve-Path -LiteralPath $document).Path
     }
     Write-Host 'Desktop rendering tests passed.'
 }

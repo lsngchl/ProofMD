@@ -327,7 +327,7 @@ internal sealed class MainForm : Form
         _watcher = null;
         if (_session.CurrentPath is null) return;
 
-        _watcher = new DocumentWatcher(_session.CurrentPath, _session.ProofFold?.FoldsDirectory);
+        _watcher = new DocumentWatcher(_session.CurrentPath, _session.Inputs?.Paths);
         _watcher.ContentChanged += () => RestartOnUiThread(_reloadTimer);
     }
 

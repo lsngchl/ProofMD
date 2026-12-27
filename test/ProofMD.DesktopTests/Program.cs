@@ -8,8 +8,8 @@ var tests = new (string Name, Func<string, Task> Run)[]
     ("markdown link resolution", TestMarkdownPaths),
     ("navigation policy", TestNavigationPolicy),
     ("viewer messages", TestViewerMessages),
-    ("ProofFold structure", TestProofFoldStructure),
-    ("ProofFold recovery", TestProofFoldRecovery),
+    ("document inputs", TestDocumentInputs),
+    ("input watching", TestInputWatching),
     ("session opening", TestSessionOpening),
     ("session navigation and history", TestSessionNavigation),
     ("session reload", TestSessionReload),
@@ -113,65 +113,72 @@ static Task TestViewerMessages(string root)
     return Task.CompletedTask;
 }
 
-static Task TestProofFoldStructure(string root)
+static Task TestDocumentInputs(string root)
 {
-    string entry = WriteDocument(root, "main.md");
-    string instructions = WriteDocument(root, "AGENTS.md");
-    string firstFold = WriteDocument(root, "folds/First.md");
-    WriteDocument(root, "folds/nested/second.md");
-    WriteDocument(root, "folds/notes.txt");
-    WriteManifest(root, """{"formatVersion":1,"entry":"main.md","foldsDirectory":"folds","notationRegistry":"notation.yaml"}""");
+    string entry = WriteDocument(root, "book/main.md");
+    string setup = WriteDocument(root, "book/contents/Setup.md");
+    string proof = WriteDocument(root, "book/contents/deep/proof.md");
+    string shared = WriteDocument(root, "shared notes.md");
+    File.WriteAllText(setup, "\\input[Proof]{deep/proof.md}\n\\input{../main.md}\n");
+    File.WriteAllText(proof, "\\input{../../../shared notes.md}\n");
+    string source = """
+        \input[The case $[0,1]$]{contents/setup.md}
+        \input{contents/setup.md}
+          \input {../shared notes.md}
+        \input{contents/later.md} \input{data.yaml} \input{/abs.md} \input{C:/abs.md} \input{}
+        \inputs{contents/deep/proof.md}
+        """;
 
-    ProofFoldStructure? structure = ProofFoldStructure.LoadForEntry(entry);
-    Assert(structure is { EntryId: "main.md" } &&
-        structure.Folds.Select(fold => fold.Id).SequenceEqual(["folds/First.md", "folds/nested/second.md"]),
-        "Every Markdown file under the folds folder should load, with on-disk names as ids.");
-    Assert(structure!.TryResolveDocument("FOLDS/first.md", out string resolved) && resolved == firstFold,
-        "Fold ids should resolve regardless of case.");
-    Assert(ProofFoldStructure.LoadForEntry(instructions) is null && ProofFoldStructure.LoadForEntry(firstFold) is null,
-        "Only the configured entry should open in ProofFold mode.");
-    Assert(ProofFoldStructure.LoadForEntry(entry)!.HasSameContent(structure), "Unchanged sources should compare equal.");
-    File.AppendAllText(firstFold, "changed\n");
-    Assert(!ProofFoldStructure.LoadForEntry(entry)!.HasSameContent(structure), "A changed fold should be detected.");
+    DocumentInputs inputs = DocumentInputs.Load(entry, source)!;
+    Assert(inputs.Id == "main.md" &&
+        inputs.Files.Select(file => file.Id).SequenceEqual(["contents/Setup.md", "../shared notes.md", "contents/deep/proof.md"]),
+        "Files should be read once each, with on-disk names relative to the document as ids: " +
+        string.Join(", ", inputs.Files.Select(file => file.Id)));
+    Assert(inputs.Targets.Count == 2 && inputs.Targets["contents/setup.md"] == "contents/Setup.md" &&
+        inputs.Targets["../shared notes.md"] == "../shared notes.md",
+        "Paths should lead to their files as written; missing files and other kinds of files should lead nowhere.");
+    Assert(inputs.Files[0].Targets["../main.md"] == "main.md" && inputs.Files[2].Targets["../../../shared notes.md"] == "../shared notes.md",
+        "Paths should be relative to the file they are written in, and may lead back to the document.");
+    Assert(inputs.Paths.SequenceEqual([setup, shared, Path.Combine(root, "book", "contents", "later.md"), proof]),
+        "Missing files should be known too, so that they can be watched.");
+    Assert(inputs.TryResolve("contents/Setup.md", out string resolved) && resolved == setup && !inputs.TryResolve("other.md", out _),
+        "Ids should resolve to paths.");
+    Assert(DocumentInputs.Load(entry, "Text with \\inputs{a.md} and {b.md}.") is null, "A document that names no file has no inputs.");
 
-    WriteManifest(root, """{"formatVersion":1,"entry":"main.md"}""");
-    Assert(ProofFoldStructure.LoadForEntry(entry) is { Folds.Count: 2 }, "foldsDirectory should default to folds.");
-    Directory.Delete(Path.Combine(root, "folds"), recursive: true);
-    Assert(ProofFoldStructure.LoadForEntry(entry) is { Folds.Count: 0 }, "A missing folds folder means no folds yet.");
+    Assert(DocumentInputs.Load(entry, source)!.HasSameContent(inputs), "Unchanged files should compare equal.");
+    using (new FileStream(proof, FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        Assert(DocumentInputs.Load(entry, source, inputs)!.HasSameContent(inputs), "A file held by another program should keep its text.");
+        Assert(DocumentInputs.Load(entry, source)!.Files.Count == 2, "Without earlier text it counts as missing.");
+    }
+    File.AppendAllText(proof, "changed\n");
+    Assert(!DocumentInputs.Load(entry, source)!.HasSameContent(inputs), "A changed file should be detected.");
+    WriteDocument(root, "book/contents/later.md");
+    Assert(DocumentInputs.Load(entry, source)!.Targets.ContainsKey("contents/later.md"), "A file that appears should be read.");
     return Task.CompletedTask;
 }
 
-static Task TestProofFoldRecovery(string root)
+static async Task TestInputWatching(string root)
 {
     string entry = WriteDocument(root, "main.md");
-    string manifest = Path.Combine(root, ProofFoldStructure.ManifestFileName);
-    foreach (string invalid in new[]
+    string setup = WriteDocument(root, "contents/setup.md");
+    string later = Path.Combine(root, "proofs", "deep", "later.md");
+    using var changed = new SemaphoreSlim(0);
+    using var watcher = new DocumentWatcher(entry, [setup, later]);
+    watcher.ContentChanged += () => changed.Release();
+
+    async Task ExpectChange(Action change, string message)
     {
-        "{", "null", "[]", "{}",
-        """{"formatVersion":"1","entry":"main.md"}""",
-        """{"formatVersion":2,"entry":"main.md"}""",
-        """{"formatVersion":1,"entry":null}""",
-        """{"formatVersion":1,"entry":"main.md","foldsDirectory":"../outside"}""",
-        """{"formatVersion":1,"entry":"main.md","foldsDirectory":"a\\b"}""",
-    })
-    {
-        File.WriteAllText(manifest, invalid);
-        Assert(ProofFoldStructure.TryLoadForEntry(entry) is null, $"Invalid manifest {invalid} should mean ordinary Markdown.");
+        await Task.Delay(50);
+        while (changed.Wait(0)) { }
+        change();
+        Assert(await changed.WaitAsync(5000), message);
     }
 
-    WriteManifest(root, """{"formatVersion":1,"entry":"main.md"}""");
-    using (new FileStream(manifest, FileMode.Open, FileAccess.Read, FileShare.None))
-    {
-        Assert(ProofFoldStructure.TryLoadForEntry(entry) is null, "An unreadable manifest should mean ordinary Markdown.");
-    }
-    string fold = WriteDocument(root, "folds/a.md");
-    WriteDocument(root, "folds/b.md");
-    using (new FileStream(fold, FileMode.Open, FileAccess.Read, FileShare.None))
-    {
-        Assert(ProofFoldStructure.TryLoadForEntry(entry) is { Folds.Count: 1 }, "An unreadable fold should be skipped.");
-    }
-    Assert(ProofFoldStructure.TryLoadForEntry(entry) is { Folds.Count: 2 }, "The fold should return once readable.");
-    return Task.CompletedTask;
+    await ExpectChange(() => File.AppendAllText(entry, "more\n"), "A change to the document should be reported.");
+    await ExpectChange(() => File.AppendAllText(setup, "more\n"), "A change to a file it brings in should be reported.");
+    await ExpectChange(() => Directory.CreateDirectory(Path.GetDirectoryName(later)!), "A missing folder should be seen appearing.");
+    await ExpectChange(() => File.WriteAllText(later, "Text.\n"), "A missing file should be seen appearing in it.");
 }
 
 static async Task TestSessionOpening(string root)
@@ -238,23 +245,27 @@ static async Task TestSessionNavigation(string root)
     await probe.Session.OpenAsync(appendix);
     Assert(probe.Session.HistoryCount == 0, "Opening a file directly should start a new history.");
 
-    string foldRoot = Path.Combine(root, "proof");
-    string entry = WriteDocument(foldRoot, "main.md");
-    WriteDocument(foldRoot, "folds/inner/step.md");
-    string sibling = WriteDocument(foldRoot, "folds/inner/related.md");
-    WriteManifest(foldRoot, """{"formatVersion":1,"entry":"main.md"}""");
+    string book = Path.Combine(root, "book");
+    string entry = WriteDocument(book, "main.md");
+    File.WriteAllText(entry, "\\input[Step]{contents/inner/step.md}\n");
+    WriteDocument(book, "contents/inner/step.md");
+    string sibling = WriteDocument(book, "contents/inner/related.md");
     await probe.Session.OpenAsync(entry);
-    Assert(probe.Last("open-markdown").GetProperty("proofFold").GetProperty("folds").GetArrayLength() == 2,
-        "A ProofFold entry should send its fold sources.");
-    await probe.Session.OpenLinkAsync("related.md", sourceDocument: "folds/inner/step.md", position: null);
-    Assert(probe.Session.CurrentPath == sibling, "Links inside a fold should resolve relative to the fold file.");
+    JsonElement inputs = probe.Last("open-markdown").GetProperty("inputs");
+    Assert(inputs.GetProperty("id").GetString() == "main.md" &&
+        inputs.GetProperty("targets").GetProperty("contents/inner/step.md").GetString() == "contents/inner/step.md" &&
+        inputs.GetProperty("files")[0].GetProperty("source").GetString() == "# step\n",
+        "A document should be sent with the files it brings in.");
+    await probe.Session.OpenLinkAsync("related.md", sourceDocument: "contents/inner/step.md", position: null);
+    Assert(probe.Session.CurrentPath == sibling, "Links in a file brought in should resolve relative to that file.");
+    Assert(probe.Last("open-markdown").GetProperty("inputs").ValueKind == JsonValueKind.Null, "A document that brings in nothing should say so.");
 }
 
 static async Task TestSessionReload(string root)
 {
     string entry = WriteDocument(root, "main.md");
-    string fold = WriteDocument(root, "folds/a.md");
-    WriteManifest(root, """{"formatVersion":1,"entry":"main.md"}""");
+    File.WriteAllText(entry, "\\input{contents/a.md}\n\\input{contents/b.md}\n");
+    string input = WriteDocument(root, "contents/a.md");
     string other = WriteDocument(root, "other.md");
     var probe = new SessionProbe(entry);
     await probe.Session.ViewerReadyAsync();
@@ -274,16 +285,15 @@ static async Task TestSessionReload(string root)
 
     await probe.Session.GoBackAsync();
     probe.Messages.Clear();
-    File.WriteAllText(Path.Combine(root, ProofFoldStructure.ManifestFileName), "{");
+    File.AppendAllText(input, "changed\n");
     await probe.Session.ReloadAsync();
-    Assert(probe.Last("reload-markdown").GetProperty("proofFold").ValueKind == JsonValueKind.Null &&
+    Assert(probe.Last("reload-markdown").GetProperty("inputs").GetProperty("files")[0].GetProperty("source").GetString() == "# a\nchanged\n" &&
         probe.Session.HistoryCount == history - 1,
-        "A broken manifest should re-render the entry as ordinary Markdown and keep history.");
-    WriteManifest(root, """{"formatVersion":1,"entry":"main.md"}""");
-    File.AppendAllText(fold, "changed\n");
+        "A changed file should re-render the document that brings it in and keep history.");
+    WriteDocument(root, "contents/b.md");
     await probe.Session.ReloadAsync();
-    Assert(probe.Last("reload-markdown").GetProperty("proofFold").GetProperty("folds").GetArrayLength() == 1,
-        "A repaired manifest should restore ProofFold mode.");
+    Assert(probe.Last("reload-markdown").GetProperty("inputs").GetProperty("files").GetArrayLength() == 2,
+        "A file that appears should be shown on the next reload.");
 
     File.Delete(entry);
     probe.Messages.Clear();
@@ -473,12 +483,6 @@ static async Task TestYamlDocuments(string root)
     Assert(probe.Session.CurrentPath == topic && back.GetProperty("links").GetProperty("tree.md").GetString() == "../records/tree.md" &&
         back.GetProperty("restorePosition").GetProperty("sourceLine").GetInt32() == 3,
         "Back should return to the YAML document with its links, at the reading position it left.");
-}
-
-static void WriteManifest(string root, string json)
-{
-    Directory.CreateDirectory(root);
-    File.WriteAllText(Path.Combine(root, ProofFoldStructure.ManifestFileName), json);
 }
 
 static string WriteDocument(string root, string relativePath)

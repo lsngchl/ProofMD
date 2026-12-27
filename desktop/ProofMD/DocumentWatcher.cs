@@ -1,30 +1,33 @@
 namespace ProofMD;
 
 /// <summary>
-/// Reports changes to the open document and its ProofFold manifest and folds. Events
-/// arrive on thread-pool threads.
+/// Reports changes to the open document and the files it brings in, including files that do
+/// not exist yet. Events arrive on thread-pool threads.
 /// </summary>
 internal sealed class DocumentWatcher : IDisposable
 {
     private readonly List<FileSystemWatcher> _watchers = [];
-    private readonly string _documentPath;
-    private readonly string _manifestPath;
-    private readonly string? _foldsDirectory;
+    private readonly string[] _paths;
 
-    public DocumentWatcher(string documentPath, string? foldsDirectory)
+    public DocumentWatcher(string documentPath, IEnumerable<string>? inputPaths)
     {
-        _documentPath = documentPath;
-        _foldsDirectory = foldsDirectory;
-        string directory = Path.GetDirectoryName(documentPath)!;
-        _manifestPath = Path.Combine(directory, ProofFoldStructure.ManifestFileName);
+        _paths = [documentPath, .. inputPaths ?? []];
 
-        // The document folder also reveals a folds folder being created or removed.
-        bool foldsInDocumentFolder = MarkdownPaths.AreEqual(foldsDirectory, directory);
-        Watch(directory, includeSubdirectories: foldsInDocumentFolder);
-        if (foldsDirectory is not null && !foldsInDocumentFolder && Directory.Exists(foldsDirectory))
+        // One watcher for each folder. A folder that does not exist is seen appearing, with
+        // what is in it, from the nearest one that does.
+        var folders = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in _paths)
         {
-            Watch(foldsDirectory, includeSubdirectories: true);
+            string? folder = Path.GetDirectoryName(path);
+            bool includeSubdirectories = false;
+            while (folder is not null && !Directory.Exists(folder))
+            {
+                folder = Path.GetDirectoryName(folder);
+                includeSubdirectories = true;
+            }
+            if (folder is not null) folders[folder] = includeSubdirectories || folders.GetValueOrDefault(folder);
         }
+        foreach ((string folder, bool includeSubdirectories) in folders) Watch(folder, includeSubdirectories);
     }
 
     public event Action? ContentChanged;
@@ -77,11 +80,6 @@ internal sealed class DocumentWatcher : IDisposable
         }
     }
 
-    private bool AffectsContent(string path)
-    {
-        return MarkdownPaths.AreEqual(path, _documentPath) ||
-            MarkdownPaths.AreEqual(path, _manifestPath) ||
-            (_foldsDirectory is not null &&
-                (MarkdownPaths.AreEqual(path, _foldsDirectory) || MarkdownPaths.IsWithin(_foldsDirectory, path)));
-    }
+    /// <summary>Whether the change is to a watched file or to a folder that holds one.</summary>
+    private bool AffectsContent(string path) => _paths.Any(watched => MarkdownPaths.IsWithin(path, watched));
 }

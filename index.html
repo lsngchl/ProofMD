@@ -17,30 +17,17 @@
   <body>
     <header class="topbar">
       <div class="brand">
-        <span id="brandName">ProofMD</span>
+        <span>ProofMD</span>
       </div>
 
       <div class="topbar-actions">
         <button
-          id="proofFoldCollapseButton"
-          class="quiet-button proof-fold-collapse-button"
+          id="collapseButton"
+          class="quiet-button collapse-button"
           type="button"
           hidden
         >
-          Collapse fold
-        </button>
-        <button
-          id="mapButton"
-          class="quiet-button map-button"
-          type="button"
-          aria-controls="mapOverlay"
-          aria-expanded="false"
-          aria-keyshortcuts="M"
-          title="Show the fold structure (M)"
-          disabled
-        >
-          <span>Map</span>
-          <span id="mapCount" class="map-count" aria-hidden="true">0</span>
+          Collapse
         </button>
         <button
           id="editButton"
@@ -91,16 +78,12 @@
       </div>
       <dl class="key-guide-list">
         <div>
-          <dt><kbd>M</kbd></dt>
-          <dd>Open or close the fold map (ProofFold)</dd>
-        </div>
-        <div>
           <dt><kbd>Backspace</kbd><span>/</span><kbd>,</kbd></dt>
           <dd>Return to where the last link was followed</dd>
         </div>
         <div>
           <dt><kbd>Esc</kbd></dt>
-          <dd>Close the map or this guide</dd>
+          <dd>Close this guide</dd>
         </div>
         <div>
           <dt><kbd>Ctrl</kbd><span>+</span><kbd>O</kbd></dt>
@@ -214,80 +197,6 @@
         <strong>Drop a Markdown or YAML file</strong>
         <span>Release to open it.</span>
       </div>
-    </div>
-
-    <div id="mapOverlay" class="map-overlay" hidden>
-      <section
-        class="map-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="mapTitle"
-      >
-        <header class="map-header">
-          <div>
-            <p class="map-eyebrow">ProofFold map</p>
-            <h2 id="mapTitle">Complete fold structure</h2>
-          </div>
-          <div class="map-actions">
-            <button id="mapCloseButton" class="map-action-button" type="button">
-              Close
-            </button>
-          </div>
-        </header>
-
-        <div id="mapViewport" class="map-viewport">
-          <div id="mapSurface" class="map-surface">
-            <svg
-              id="mapEdges"
-              class="map-edges"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <g id="mapEdgeLayer"></g>
-            </svg>
-            <div id="mapNodeLayer" class="map-node-layer"></div>
-          </div>
-        </div>
-
-        <footer class="map-footer">
-          <div class="map-footer-info">
-            <span id="mapHelpText">Select a fold to open it in place</span>
-          </div>
-          <div class="map-zoom-controls" aria-label="Map zoom controls">
-            <button
-              id="mapZoomOutButton"
-              class="map-zoom-button"
-              type="button"
-              aria-label="Zoom out"
-              title="Zoom out"
-            >
-              −
-            </button>
-            <input
-              id="mapZoomSlider"
-              class="map-zoom-slider"
-              type="range"
-              min="5"
-              max="200"
-              step="5"
-              value="100"
-              aria-label="Map zoom"
-            />
-            <button
-              id="mapZoomInButton"
-              class="map-zoom-button"
-              type="button"
-              aria-label="Zoom in"
-              title="Zoom in"
-            >
-              +
-            </button>
-            <output id="mapZoomValue" class="map-zoom-value" for="mapZoomSlider">
-              100%
-            </output>
-          </div>
-        </footer>
-      </section>
     </div>
 
     <p id="status" class="visually-hidden" role="status" aria-live="polite"></p>

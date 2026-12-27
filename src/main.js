@@ -5,7 +5,6 @@ import {
   openDocument,
   reloadDocument,
   returnFromJump,
-  revealFoldPath,
   showEmptyState,
 } from "./document-view.js";
 import {
@@ -18,7 +17,6 @@ import {
   saveEditor,
   toggleEditor,
 } from "./editor-view.js";
-import { closeMap, initMapView, isMapOpen, setProofFoldMap, toggleMap } from "./map-view.js";
 import { elements, host, post, waitForPaint } from "./ui.js";
 
 const THEME_STORAGE_KEY = "proofmd-theme";
@@ -56,17 +54,9 @@ function handleKey(event) {
   if (event.key === "Escape" && !elements.keyGuidePanel.hidden) {
     event.preventDefault();
     setKeyGuideOpen(false);
-  } else if (event.key === "Escape" && isMapOpen()) {
-    event.preventDefault();
-    closeMap();
-  } else if (plain && event.key.toLowerCase() === "m" && !isEditable(event.target)) {
-    event.preventDefault();
-    setKeyGuideOpen(false);
-    toggleMap();
   } else if (plain && (event.key === "Backspace" || event.key === ",") &&
       elements.keyGuidePanel.hidden && !isEditable(event.target)) {
     event.preventDefault();
-    closeMap();
     if (!returnFromJump()) post("go-back");
   }
 }
@@ -92,8 +82,7 @@ function setDropOverlay(visible) {
   elements.dropOverlay.setAttribute("aria-hidden", String(!visible));
 }
 
-initDocumentView({ onProofFoldMapChange: setProofFoldMap });
-initMapView({ revealFoldPath });
+initDocumentView();
 initEditorView();
 applyTheme(initialTheme());
 

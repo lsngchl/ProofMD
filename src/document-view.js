@@ -1,13 +1,7 @@
+import { activeInputIndex, createInputIndex, findInput, inputHref } from "./inputs.js";
 import { isYamlName, linkKind } from "./links.js";
 import { adjustMathTagLayout } from "./math-layout.js";
 import { chooseAnchor } from "./position.js";
-import {
-  activeProofFoldIndex,
-  buildProofFoldMap,
-  createProofFoldIndex,
-  findFold,
-  resolveProofFoldTarget,
-} from "./proof-fold.js";
 import { announce, elements, post, waitForPaint } from "./ui.js";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
@@ -28,17 +22,16 @@ let current = null;
 let draft = null;
 let shownSource = null;
 let compiledMacros = null;
-let proofFold = null;
-let expandedFoldKeys = new Set();
-// Steps blocks the reader opened, kept open when the document is rendered again.
-let expandedStepsKeys = new Set();
-// Steps blocks opened only for printing, closed again afterwards.
-let stepsOpenedForPrint = [];
-const foldLoaders = new WeakMap();
-let activeFoldForCollapse = null;
+let inputs = createInputIndex(null);
+// Files and steps blocks the reader opened, kept open when the document is rendered again.
+let expandedKeys = new Set();
+// Files and steps blocks opened only for printing, closed again afterwards.
+let openedForPrint = [];
+// Fills in a file's content when it is first opened, by the file's <details> element.
+const inputLoaders = new WeakMap();
+let activeInput = null;
 let collapseFrame = null;
 let mathLayoutFrame = null;
-let onProofFoldMap = () => {};
 
 function loadRenderer() {
   rendererPromise ??= import("./renderer.js");
@@ -56,7 +49,7 @@ function loadYamlView() {
  * Shows a document the host opened, at the anchor `fragment` when the link that opened it
  * named one, else optionally at a remembered reading position.
  */
-export function openDocument({ source, name, contextId: nextContextId, revision, macros, links, restorePosition, fragment, proofFold: payload }) {
+export function openDocument({ source, name, contextId: nextContextId, revision, macros, links, restorePosition, fragment, inputs: payload }) {
   if (typeof source !== "string") return;
   contextId = Number.isInteger(nextContextId) ? nextContextId : null;
   current = { source, name, payload, revision, macros, links };
@@ -70,10 +63,10 @@ export function openDocument({ source, name, contextId: nextContextId, revision,
 }
 
 /**
- * Re-renders the open document after it or its folds changed on disk, keeping folds and
- * position. Unsaved editor text stays on screen; only the folds come from the new version.
+ * Re-renders the open document after it or a file it brings in changed on disk, keeping what
+ * is open and the position. Unsaved editor text stays on screen, with the new files in it.
  */
-export function reloadDocument({ source, name, revision, macros, links, proofFold: payload }) {
+export function reloadDocument({ source, name, revision, macros, links, inputs: payload }) {
   if (typeof source !== "string" || !current) return;
   current = { source, name, payload, revision, macros, links };
   const shown = draft ?? source;
@@ -174,18 +167,10 @@ function documentMacros({ compileMacros }) {
 function renderInto(source, name, renderer, yamlView, payload, reload) {
   const macros = documentMacros(renderer);
   const renderMarkdown = (text, options) => renderer.renderMarkdown(text, { ...options, macros });
-  const nextProofFold = yamlView ? null : createProofFoldIndex(payload);
-  if (!reload || nextProofFold?.entry !== proofFold?.entry) {
-    expandedFoldKeys = new Set();
-    expandedStepsKeys = new Set();
-  }
-  proofFold = nextProofFold;
-  activeFoldForCollapse = null;
-
-  const product = proofFold ? "ProofFold" : "ProofMD";
-  elements.brandName.textContent = product;
+  if (!reload) expandedKeys = new Set();
+  inputs = createInputIndex(payload);
+  activeInput = null;
   setEmptyStateVisible(false);
-  const entryId = proofFold?.entry ?? null;
   elements.preview.classList.toggle("yaml-document", Boolean(yamlView));
   if (yamlView) {
     yamlView.renderYaml(elements.preview, source, {
@@ -196,67 +181,57 @@ function renderInto(source, name, renderer, yamlView, payload, reload) {
     });
     entryAnchorScope = null;
   } else {
-    entryAnchorScope = { documentId: entryId, instanceId: ++renderInstance };
+    entryAnchorScope = { documentId: null, instanceId: ++renderInstance };
     elements.preview.innerHTML = renderMarkdown(source, entryAnchorScope);
   }
   elements.documentName.textContent = name;
 
   enhance(elements.preview, {
-    documentId: entryId,
-    ancestry: entryId ? [entryId] : [],
+    fileId: inputs.rootId,
+    ancestry: [inputs.rootId],
     keyPrefix: "",
     renderMarkdown,
   });
 
-  document.title = `${name} — ${product}`;
+  document.title = `${name} — ProofMD`;
   if (!reload) {
     announce(`${name} opened.`);
     window.scrollTo({ top: 0, behavior: "auto" });
   }
-  onProofFoldMap(proofFold ? buildProofFoldMap(proofFold, source, renderer.foldLinkTargets) : null);
   scheduleCollapseControl();
 }
 
-/** Adds link behavior and folds to freshly rendered Markdown. */
-function enhance(container, { documentId, ancestry, keyPrefix, renderMarkdown }) {
-  let foldOrdinal = 0;
+/** Adds link behavior and the files brought in to freshly rendered Markdown of the file `fileId`. */
+function enhance(container, { fileId, ancestry, keyPrefix, renderMarkdown }) {
   for (const link of container.querySelectorAll("a[href]")) {
-    if (documentId) link.dataset.sourceDocument = documentId;
-    if (proofFold && documentId && link.getAttribute("title")?.trim().toLowerCase() === "fold") {
-      replaceFoldLink(link, {
-        documentId,
-        ancestry,
-        key: `${keyPrefix}/${foldOrdinal++}`,
-        renderMarkdown,
-      });
-      continue;
-    }
-
+    if (fileId !== inputs.rootId) link.dataset.sourceDocument = fileId;
     if (linkKind(link.getAttribute("href")) === "external") appendExternalLinkIcon(link);
   }
 
-  let stepsOrdinal = 0;
-  for (const steps of ownSteps(container)) {
-    const key = `${keyPrefix}/steps:${stepsOrdinal++}`;
-    if (expandedStepsKeys.has(key)) steps.open = true;
-    steps.addEventListener("toggle", () => {
-      if (steps.open) expandedStepsKeys.add(key);
-      else expandedStepsKeys.delete(key);
-      scheduleMathTagLayout();
-    });
-  }
+  // The keys count steps blocks and files in this container only; a file's own are under its key.
+  const stepsBlocks = [...container.querySelectorAll("details.statement-steps")];
+  const files = [...container.querySelectorAll(".input-file")];
+  stepsBlocks.forEach((steps, ordinal) => {
+    keepOpenState(steps, `${keyPrefix}/steps:${ordinal}`);
+    steps.addEventListener("toggle", scheduleMathTagLayout);
+  });
+  files.forEach((element, ordinal) => {
+    bringIn(element, { fileId, ancestry, key: `${keyPrefix}/input:${ordinal}`, renderMarkdown });
+  });
 
   scheduleMathTagLayout();
 }
 
-/** Steps blocks that belong directly to `container` (the document, or one fold's content). */
-function ownSteps(container) {
-  return [...container.querySelectorAll("details.statement-steps")].filter(
-    (details) => (details.parentElement.closest(".proof-fold-content") ?? elements.preview) === container,
-  );
+/** Remembers whether the reader has `details` open, and reopens it after a new render. */
+function keepOpenState(details, key) {
+  if (expandedKeys.has(key)) details.open = true;
+  details.addEventListener("toggle", () => {
+    if (details.open) expandedKeys.add(key);
+    else expandedKeys.delete(key);
+  });
 }
 
-/** Opens every steps block and fold that hides `element`. */
+/** Opens every steps block and file that hides `element`. */
 function revealElement(element) {
   for (let details = element.parentElement?.closest("details"); details; details = details.parentElement?.closest("details")) {
     if (elements.preview.contains(details)) details.open = true;
@@ -279,152 +254,99 @@ function appendExternalLinkIcon(link) {
   link.append(" ", icon, hint);
 }
 
-// Folds ------------------------------------------------------------------------------
+// Files brought in with \input ----------------------------------------------------------
 
 /**
- * Replaces a fold link with a disclosure whose content is rendered on first opening.
- * `key` identifies this occurrence (its position among its parent's folds), so a fold
- * linked from two places opens and closes independently.
+ * Shows a file in the frame `element` its `\input` line made: at once without a title, and
+ * when it is first opened under one. `key` identifies this place, so a file brought in
+ * twice opens and closes independently.
  */
-function replaceFoldLink(link, { documentId, ancestry, key, renderMarkdown }) {
-  const targetId = resolveProofFoldTarget(documentId, link.getAttribute("href"));
-  const fold = findFold(proofFold, targetId);
-  const isCycle = fold !== null &&
-    ancestry.some((id) => id.toLowerCase() === fold.path.toLowerCase());
-  const isPending = /^fold\s*\(pending\)\s*:/iu.test(link.textContent.trim());
-  const label = link.textContent.trim() || "Fold";
-
-  const details = document.createElement("details");
-  details.className = "proof-fold";
-  details.dataset.foldTarget = fold?.path ?? targetId ?? "";
-  if (isPending) details.classList.add("is-pending");
-  if (!fold || isCycle) details.classList.add("is-error");
-
-  const summary = document.createElement("summary");
-  summary.className = "proof-fold-summary";
-  summary.append(...[...link.childNodes].map((node) => node.cloneNode(true)));
+function bringIn(element, { fileId, ancestry, key, renderMarkdown }) {
+  const path = element.dataset.inputPath;
+  const file = findInput(inputs, fileId, path);
+  const isCycle = file !== null && ancestry.includes(file.id);
   const content = document.createElement("div");
-  content.className = "proof-fold-content";
-  content.setAttribute("role", "region");
-  content.setAttribute("aria-label", label);
-  details.append(summary, content);
-
-  const paragraph = link.parentElement;
-  const standalone = paragraph?.tagName === "P" &&
-    [...paragraph.childNodes].every((node) => node === link || (node.nodeType === Node.TEXT_NODE && !node.textContent.trim()));
-  const replaced = standalone ? paragraph : link;
-  for (const attribute of ["sourceStartLine", "sourceEndLine"]) {
-    if (replaced.dataset?.[attribute]) details.dataset[attribute] = replaced.dataset[attribute];
-  }
-  replaced.replaceWith(details);
+  content.className = "input-content";
+  element.append(content);
 
   let loaded = false;
   const load = () => {
     if (loaded) return;
     loaded = true;
-    const message = !fold
-      ? "This fold target is missing or outside the ProofFold document."
-      : isCycle
-        ? "This fold would create a recursive expansion cycle."
-        : isPending
-          ? "This fold is pending."
-          : null;
-    if (message) {
-      const paragraphElement = document.createElement("p");
-      paragraphElement.className = "proof-fold-message";
-      paragraphElement.textContent = message;
-      content.append(paragraphElement);
+    if (!file || isCycle) {
+      const message = document.createElement("p");
+      message.className = "input-message";
+      message.textContent = isCycle
+        ? `${path} is already open around this place, so it cannot be shown inside itself.`
+        : draft !== null && fileId === inputs.rootId
+          ? `${path} was not found. A file named in unsaved text is shown once the text is saved.`
+          : `${path} was not found.`;
+      content.append(message);
       return;
     }
-
-    content.innerHTML = renderMarkdown(fold.source, { documentId: fold.path, instanceId: ++renderInstance });
-    enhance(content, { documentId: fold.path, ancestry: [...ancestry, fold.path], keyPrefix: key, renderMarkdown });
+    content.innerHTML = renderMarkdown(file.source, { documentId: file.id, instanceId: ++renderInstance });
+    enhance(content, { fileId: file.id, ancestry: [...ancestry, file.id], keyPrefix: key, renderMarkdown });
   };
-  foldLoaders.set(details, load);
 
-  details.addEventListener("toggle", () => {
-    const silent = details.dataset.silent === "true";
-    delete details.dataset.silent;
-    if (details.open) {
-      expandedFoldKeys.add(key);
-      load();
-      scheduleMathTagLayout();
-    } else {
-      expandedFoldKeys.delete(key);
-    }
-    if (!silent) announce(`${label} ${details.open ? "expanded" : "collapsed"}.`);
+  if (!file || isCycle) element.classList.add("is-error");
+  if (element.tagName !== "DETAILS") {
+    load();
+    return;
+  }
+
+  const summary = element.querySelector(":scope > summary");
+  if (file && !isCycle) summary.prepend(openFileLink(path, fileId));
+  inputLoaders.set(element, load);
+  keepOpenState(element, key);
+  if (element.open) load();
+  element.addEventListener("toggle", () => {
+    if (element.open) load();
+    scheduleMathTagLayout();
     scheduleCollapseControl();
   });
-
-  if (expandedFoldKeys.has(key)) {
-    details.dataset.silent = "true";
-    details.open = true;
-    load();
-  }
 }
 
-/** Folds that belong directly to `container` (the document, or one fold's content). */
-function ownFolds(container) {
-  return [...container.querySelectorAll("details.proof-fold")].filter(
-    (details) => (details.parentElement.closest(".proof-fold-content") ?? elements.preview) === container,
-  );
-}
-
-/** Opens the folds along a path of fold ids from the entry and scrolls to the last one. */
-export function revealFoldPath(foldIds) {
-  let container = elements.preview;
-  let target = null;
-  for (const id of foldIds) {
-    const details = ownFolds(container).find(
-      (candidate) => candidate.dataset.foldTarget.toLowerCase() === id.toLowerCase(),
-    );
-    if (!details) break;
-    foldLoaders.get(details)?.();
-    details.open = true;
-    target = details;
-    container = details.querySelector(":scope > .proof-fold-content");
-  }
-  if (!target) return;
-
-  const summary = target.querySelector(":scope > .proof-fold-summary");
-  summary.focus({ preventScroll: true });
-  window.requestAnimationFrame(() => summary.scrollIntoView({ block: "start", behavior: "auto" }));
+/** The link beside a title that opens the file by itself. */
+function openFileLink(path, fileId) {
+  const link = document.createElement("a");
+  link.className = "input-open-link";
+  link.href = inputHref(path);
+  link.textContent = "Open";
+  link.title = `Open ${path} by itself`;
+  if (fileId !== inputs.rootId) link.dataset.sourceDocument = fileId;
+  return link;
 }
 
 function updateCollapseControl() {
   collapseFrame = null;
-  const button = elements.proofFoldCollapseButton;
-  const openFolds = proofFold ? [...elements.preview.querySelectorAll("details.proof-fold[open]")] : [];
+  const button = elements.collapseButton;
+  const openFiles = [...elements.preview.querySelectorAll("details.input-file[open]")];
   const topbarBottom = elements.topbar.getBoundingClientRect().bottom;
   const readingLine = Math.min(
     Math.max(topbarBottom + 36, window.innerHeight * 0.36),
     Math.max(0, window.innerHeight - 36),
   );
-  const index = activeProofFoldIndex(
-    openFolds.map((fold) => fold.getBoundingClientRect()),
+  const index = activeInputIndex(
+    openFiles.map((element) => element.getBoundingClientRect()),
     readingLine,
     window.innerHeight,
   );
-  activeFoldForCollapse = index >= 0 ? openFolds[index] : null;
-  button.hidden = !activeFoldForCollapse;
-  if (!activeFoldForCollapse) return;
-
-  const label = activeFoldForCollapse.querySelector(":scope > .proof-fold-summary")?.textContent.trim() || "current fold";
-  button.title = `Collapse ${label}`;
-  button.setAttribute("aria-label", `Collapse ${label}`);
+  activeInput = index >= 0 ? openFiles[index] : null;
+  button.hidden = !activeInput;
+  if (activeInput) button.title = `Collapse ${activeInput.dataset.inputPath}`;
 }
 
 function scheduleCollapseControl() {
   collapseFrame ??= window.requestAnimationFrame(updateCollapseControl);
 }
 
-function collapseActiveFold() {
-  const details = activeFoldForCollapse;
+function collapseActiveInput() {
+  const details = activeInput;
   if (!details?.open) return;
 
-  const summary = details.querySelector(":scope > .proof-fold-summary");
-  activeFoldForCollapse = null;
-  elements.proofFoldCollapseButton.hidden = true;
+  const summary = details.querySelector(":scope > summary");
+  activeInput = null;
+  elements.collapseButton.hidden = true;
   details.open = false;
   summary.focus({ preventScroll: true });
   window.requestAnimationFrame(() => {
@@ -453,14 +375,14 @@ function sourceRange(element) {
 }
 
 /**
- * The innermost blocks of the document itself. Content inside folds has line numbers of
- * its own fold file, so a fold counts as one block of the document that contains it.
+ * The innermost blocks of the document itself. A file brought in has line numbers of its
+ * own, so it counts as one block of the document.
  */
 function documentSourceBlocks() {
   return [...elements.preview.querySelectorAll(SOURCE_BLOCK_SELECTOR)].filter(
     (element) =>
-      !element.closest(".proof-fold-content") &&
-      (element.matches("details.proof-fold") || !element.querySelector(SOURCE_BLOCK_SELECTOR)),
+      !element.closest(".input-content") &&
+      (element.matches(".input-file") || !element.querySelector(SOURCE_BLOCK_SELECTOR)),
   );
 }
 
@@ -512,7 +434,7 @@ export function sourceLineOf(node) {
   // enclosing block of the document itself counts.
   const enclosing = element.closest(SOURCE_BLOCK_SELECTOR);
   const block = documentSourceBlocks().find((candidate) => candidate.contains(element)) ??
-    (enclosing && !enclosing.closest(".proof-fold-content") ? enclosing : null);
+    (enclosing && !enclosing.closest(".input-content") ? enclosing : null);
   return block ? sourceRange(block)?.startLine ?? null : null;
 }
 
@@ -536,19 +458,16 @@ export function showEmptyState() {
   current = null;
   draft = null;
   shownSource = null;
-  proofFold = null;
-  expandedFoldKeys = new Set();
-  expandedStepsKeys = new Set();
-  activeFoldForCollapse = null;
-  elements.proofFoldCollapseButton.hidden = true;
-  elements.brandName.textContent = "ProofMD";
+  inputs = createInputIndex(null);
+  expandedKeys = new Set();
+  activeInput = null;
+  elements.collapseButton.hidden = true;
   elements.preview.replaceChildren();
   elements.preview.classList.remove("yaml-document");
   elements.documentName.textContent = "No document open";
   document.title = "ProofMD";
   setEmptyStateVisible(true);
   setLoading(false);
-  onProofFoldMap(null);
   window.scrollTo({ top: 0, behavior: "auto" });
 }
 
@@ -616,24 +535,33 @@ export function returnFromJump() {
   return true;
 }
 
-export function initDocumentView({ onProofFoldMapChange }) {
-  onProofFoldMap = onProofFoldMapChange;
+export function initDocumentView() {
   elements.preview.addEventListener("click", handleLinkClick);
   elements.preview.addEventListener("auxclick", handleLinkClick);
-  elements.proofFoldCollapseButton.addEventListener("click", collapseActiveFold);
+  elements.collapseButton.addEventListener("click", collapseActiveInput);
   window.addEventListener("scroll", scheduleCollapseControl, { passive: true });
   window.addEventListener("resize", () => {
     scheduleCollapseControl();
     scheduleMathTagLayout();
   });
   document.fonts?.ready.then(scheduleMathTagLayout);
-  // Paper shows every step.
+  // Paper shows every step and every file, including those inside a file just opened.
   window.addEventListener("beforeprint", () => {
-    stepsOpenedForPrint = [...elements.preview.querySelectorAll("details.statement-steps:not([open])")];
-    for (const steps of stepsOpenedForPrint) steps.open = true;
+    openedForPrint = [];
+    for (;;) {
+      const closed = elements.preview.querySelectorAll(
+        "details.statement-steps:not([open]), details.input-file:not([open])",
+      );
+      if (!closed.length) break;
+      for (const details of closed) {
+        inputLoaders.get(details)?.();
+        details.open = true;
+        openedForPrint.push(details);
+      }
+    }
   });
   window.addEventListener("afterprint", () => {
-    for (const steps of stepsOpenedForPrint) steps.open = false;
-    stepsOpenedForPrint = [];
+    for (const details of openedForPrint) details.open = false;
+    openedForPrint = [];
   });
 }

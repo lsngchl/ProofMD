@@ -109,25 +109,6 @@ a:focus-visible {
   gap: 9px;
 }
 
-.map-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.map-count {
-  display: inline-grid;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  place-items: center;
-  border-radius: 999px;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  font-size: 0.7rem;
-  line-height: 1;
-}
-
 .quiet-button,
 .open-button {
   border: 0;
@@ -586,125 +567,12 @@ a:focus-visible {
   text-underline-offset: 3px;
 }
 
-.proof-fold {
-  --proof-fold-left-inset: 42px;
-  --proof-fold-right-inset: 18px;
-  --proof-fold-left-offset: -42px;
-  --proof-fold-right-offset: -18px;
-
-  margin: 1.15em var(--proof-fold-right-offset)
-    1.15em var(--proof-fold-left-offset);
-  overflow: clip;
-  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent-soft) 34%, var(--surface));
-}
-
-.proof-fold-summary {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  gap: 9px;
-  padding: 9px 13px;
-  color: var(--accent-strong);
-  cursor: pointer;
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  font-size: 0.87rem;
-  font-weight: 750;
-  line-height: 1.4;
-  list-style: none;
-  user-select: none;
-}
-
-.proof-fold-summary::-webkit-details-marker {
-  display: none;
-}
-
-.proof-fold-summary::before {
-  content: "›";
-  display: inline-grid;
-  width: 20px;
-  height: 20px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  font-size: 1.2rem;
-  line-height: 1;
-  transition: transform 140ms ease;
-}
-
-.proof-fold[open] > .proof-fold-summary::before {
-  transform: rotate(90deg);
-}
-
-.proof-fold-summary:hover {
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-}
-
-.proof-fold-summary:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  outline-offset: -3px;
-}
-
-.proof-fold-content {
-  padding: 4px var(--proof-fold-right-inset) 16px var(--proof-fold-left-inset);
-  border-top: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-}
-
-.proof-fold-content > :first-child {
-  margin-top: 0.9em;
-}
-
-.proof-fold-content > :last-child {
-  margin-bottom: 0;
-}
-
-.proof-fold.is-pending {
-  border-style: dashed;
-}
-
-.proof-fold.is-pending > .proof-fold-summary::after,
-.proof-fold.is-error > .proof-fold-summary::after {
-  margin-left: auto;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.025em;
-  text-transform: uppercase;
-}
-
-.proof-fold.is-pending > .proof-fold-summary::after {
-  content: "Pending";
-  color: var(--previous);
-  background: var(--previous-soft);
-}
-
-.proof-fold.is-error {
-  border-color: color-mix(in srgb, var(--danger) 50%, var(--line));
-}
-
-.proof-fold.is-error > .proof-fold-summary::after {
-  content: "Unavailable";
-  color: var(--danger);
-  background: var(--danger-soft);
-}
-
-.proof-fold-message {
-  color: var(--muted);
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  font-size: 0.86rem;
-  font-style: italic;
-}
-
-.proof-fold-collapse-button {
+.collapse-button {
   color: var(--accent-strong);
   background: var(--accent-soft);
 }
 
-.proof-fold-collapse-button:hover {
+.collapse-button:hover {
   background: color-mix(in srgb, var(--accent) 18%, var(--accent-soft));
 }
 
@@ -1086,18 +954,19 @@ a:focus-visible {
   border: 1px dashed var(--danger);
 }
 
-/* A steps block shows its first paragraph and folds the statements under it. */
-.markdown-body .statement-steps {
+/* A steps block shows its first paragraph and folds the statements under it; a file
+   brought in under a title (`\input[title]{file.md}`) shows the title and folds likewise. */
+.markdown-body :is(.statement-steps, details.input-file) {
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
   background: color-mix(in srgb, var(--accent-soft) 25%, var(--surface));
 }
 
-.markdown-body .statement-steps[open] {
+.markdown-body :is(.statement-steps, details.input-file)[open] {
   padding-bottom: 0.9em;
 }
 
-.markdown-body .statement-steps > summary {
+.markdown-body :is(.statement-steps, details.input-file) > summary {
   position: relative;
   display: block;
   margin: 0;
@@ -1107,11 +976,11 @@ a:focus-visible {
   list-style: none;
 }
 
-.markdown-body .statement-steps > summary::-webkit-details-marker {
+.markdown-body :is(.statement-steps, details.input-file) > summary::-webkit-details-marker {
   display: none;
 }
 
-.markdown-body .statement-steps > summary::before {
+.markdown-body :is(.statement-steps, details.input-file) > summary::before {
   content: "›";
   position: absolute;
   top: calc(0.75em + 0.875em - 10px);
@@ -1129,17 +998,63 @@ a:focus-visible {
   transition: transform 140ms ease;
 }
 
-.markdown-body .statement-steps[open] > summary::before {
+.markdown-body :is(.statement-steps, details.input-file)[open] > summary::before {
   transform: rotate(90deg);
 }
 
-.markdown-body .statement-steps > summary:hover {
+.markdown-body :is(.statement-steps, details.input-file) > summary:hover {
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
-.markdown-body .statement-steps > :not(summary) {
+.markdown-body :is(.statement-steps, details.input-file) > :not(summary) {
   margin-right: 1.15em;
   margin-left: 1.15em;
+}
+
+.markdown-body details.input-file {
+  margin: 1.3em 0;
+  border-radius: 8px;
+}
+
+.markdown-body details.input-file.is-error {
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--line));
+}
+
+.markdown-body .input-content > :first-child {
+  margin-top: 0;
+}
+
+.markdown-body .input-content > :last-child {
+  margin-bottom: 0;
+}
+
+/* Opens the file by itself; it stays out of the way until the title is pointed at. */
+.markdown-body .input-open-link {
+  float: right;
+  margin-left: 1em;
+  color: var(--accent-strong);
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 650;
+  line-height: 1.75rem;
+  opacity: 0;
+  text-decoration: none;
+}
+
+.markdown-body details.input-file > summary:hover .input-open-link,
+.markdown-body details.input-file[open] > summary .input-open-link,
+.markdown-body .input-open-link:focus-visible {
+  opacity: 1;
+}
+
+.markdown-body .input-open-link:hover {
+  text-decoration: underline;
+}
+
+.markdown-body .input-message {
+  color: var(--danger);
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.86rem;
 }
 
 .markdown-body .statement-steps-default {
@@ -1311,262 +1226,6 @@ a:focus-visible {
   vertical-align: 0.04em;
 }
 
-.map-is-open {
-  overflow: hidden;
-}
-
-.map-overlay {
-  position: fixed;
-  z-index: 200;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 28px;
-  background: color-mix(in srgb, var(--background) 78%, transparent);
-  backdrop-filter: blur(12px);
-}
-
-.map-overlay[hidden] {
-  display: none !important;
-}
-
-.map-panel {
-  display: flex;
-  width: min(1180px, 100%);
-  height: min(820px, calc(100vh - 56px));
-  overflow: hidden;
-  flex-direction: column;
-  border: 1px solid var(--line-strong);
-  border-radius: 18px;
-  background: var(--surface);
-  box-shadow: 0 28px 90px rgb(0 0 0 / 22%);
-}
-
-.map-header {
-  display: flex;
-  min-height: 82px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 16px 20px 15px 24px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-muted);
-}
-
-.map-eyebrow {
-  margin: 0 0 3px;
-  color: var(--accent);
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-
-.map-header h2 {
-  margin: 0;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.32rem;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-.map-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.map-action-button {
-  min-height: 34px;
-  padding: 7px 11px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  color: var(--ink);
-  background: var(--surface);
-  cursor: pointer;
-  font-size: 0.76rem;
-  font-weight: 720;
-}
-
-.map-action-button:hover {
-  border-color: var(--line-strong);
-  background: var(--accent-soft);
-}
-
-.map-viewport {
-  position: relative;
-  min-height: 0;
-  overflow: hidden;
-  flex: 1;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  background:
-    linear-gradient(color-mix(in srgb, var(--line) 38%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--line) 38%, transparent) 1px, transparent 1px),
-    radial-gradient(circle at 16% 42%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 26rem),
-    var(--background);
-  background-size: 28px 28px, 28px 28px, auto, auto;
-}
-
-.map-viewport.is-panning {
-  cursor: grabbing;
-}
-
-.map-surface {
-  position: absolute;
-  top: 0;
-  left: 0;
-  min-width: 100%;
-  min-height: 100%;
-  transform-origin: 0 0;
-  will-change: transform;
-}
-
-.map-edges,
-.map-node-layer {
-  position: absolute;
-  inset: 0;
-}
-
-.map-edges {
-  overflow: visible;
-  pointer-events: none;
-}
-
-.map-edges path {
-  fill: none;
-  stroke: color-mix(in srgb, var(--accent) 54%, var(--line-strong));
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 2.25;
-}
-
-.map-node-shell {
-  position: absolute;
-  top: 0;
-  left: 0;
-}
-
-.map-node {
-  display: grid;
-  width: 100%;
-  height: 100%;
-  place-items: center;
-  padding: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  color: var(--ink);
-  background: var(--surface);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 8%);
-  cursor: pointer;
-}
-
-/* The marks are drawn shapes, not characters, so no font can shift or clip them. */
-.map-node::before {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: currentColor;
-  content: "";
-}
-
-.map-node.is-root::before {
-  width: 14.4px;
-  height: 14.4px;
-  border-radius: 2px;
-  transform: rotate(45deg);
-}
-
-.map-node:hover {
-  border-color: var(--accent);
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 15%, transparent);
-}
-
-/* The entry, where the fold structure starts. */
-.map-node.is-root {
-  border-width: 2px;
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 58%, var(--surface));
-  box-shadow:
-    0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent),
-    0 10px 24px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
-.map-footer {
-  display: flex;
-  min-height: 52px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 11px 20px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  background: var(--surface-muted);
-  font-size: 0.72rem;
-}
-
-.map-footer-info {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 16px;
-}
-
-.map-footer-info span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.map-zoom-controls {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 8px;
-}
-
-.map-zoom-button {
-  height: 30px;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--ink);
-  background: var(--surface);
-  cursor: pointer;
-  font-size: 0.82rem;
-  font-weight: 750;
-}
-
-.map-zoom-button {
-  width: 30px;
-  font-size: 1rem;
-}
-
-.map-zoom-button:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  background: var(--accent-soft);
-}
-
-.map-zoom-button:disabled {
-  cursor: default;
-  opacity: 0.42;
-}
-
-.map-zoom-slider {
-  width: 150px;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.map-zoom-value {
-  width: 42px;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  font-weight: 720;
-  text-align: right;
-}
-
 .visually-hidden {
   position: absolute !important;
   width: 1px !important;
@@ -1622,56 +1281,6 @@ noscript {
     font-size: 2.05rem;
   }
 
-  .proof-fold {
-    --proof-fold-left-inset: 18px;
-    --proof-fold-right-inset: 18px;
-    --proof-fold-left-offset: -18px;
-    --proof-fold-right-offset: -18px;
-  }
-
-  .map-overlay {
-    padding: 0;
-  }
-
-  .map-panel {
-    width: 100%;
-    height: 100vh;
-    border: 0;
-    border-radius: 0;
-  }
-
-  .map-header {
-    min-height: 74px;
-    padding: 13px 12px 12px 16px;
-  }
-
-  .map-header h2 {
-    font-size: 1.12rem;
-  }
-
-  .map-footer {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 7px;
-    padding: 9px 12px 11px;
-  }
-
-  .map-footer-info {
-    justify-content: space-between;
-  }
-
-  .map-footer-info span {
-    display: none;
-  }
-
-  .map-zoom-controls {
-    justify-content: center;
-  }
-
-  .map-zoom-slider {
-    width: min(150px, 35vw);
-  }
-
   .key-guide {
     top: 64px;
     right: 10px;
@@ -1697,14 +1306,8 @@ noscript {
     --quote-bg: #f4f8f6;
   }
 
-  /* Folds reach into the card's padding on screen; on paper there is none. */
   .document-card {
     overflow: visible;
-  }
-
-  .proof-fold {
-    margin-left: 0;
-    margin-right: 0;
   }
 
   .markdown-body .statement {
@@ -1712,11 +1315,12 @@ noscript {
     print-color-adjust: exact;
   }
 
-  .markdown-body .statement-steps > summary::before {
+  .markdown-body :is(.statement-steps, details.input-file) > summary::before,
+  .markdown-body .input-open-link {
     display: none;
   }
 
-  .markdown-body .statement-steps > summary {
+  .markdown-body :is(.statement-steps, details.input-file) > summary {
     padding-left: 1.15em;
   }
 
@@ -1724,10 +1328,9 @@ noscript {
   .document-toolbar,
   .drop-overlay,
   .key-guide,
-  .map-overlay,
   .empty-state,
   .viewer-loading,
-  .proof-fold-collapse-button,
+  .collapse-button,
   .editor-pane,
   .editor-mirror {
     display: none !important;

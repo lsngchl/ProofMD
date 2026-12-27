@@ -4,6 +4,7 @@ import footnotePlugin from "markdown-it-footnote";
 import { anchorPlugin, scopedAnchorId } from "./anchor-plugin.js";
 import { commentPlugin } from "./comment-plugin.js";
 import { fencedDivPlugin } from "./fenced-div-plugin.js";
+import { inputPlugin } from "./input-plugin.js";
 import { macroDefinitions } from "./macros.js";
 import { mathPlugin } from "./math-plugin.js";
 import { sourceMapPlugin } from "./source-map-plugin.js";
@@ -14,6 +15,7 @@ const markdown = new MarkdownIt({ html: false, linkify: true })
   .use(anchorPlugin)
   .use(commentPlugin)
   .use(fencedDivPlugin)
+  .use(inputPlugin)
   .use(sourceMapPlugin)
   .use(fileNamePlugin);
 
@@ -86,19 +88,4 @@ export function compileMacros(preamble) {
     }
   }
   return macros;
-}
-
-/** The hrefs of links titled "fold", in reading order, exactly as rendering sees them. */
-export function foldLinkTargets(source) {
-  const targets = [];
-  const visit = (tokens) => {
-    for (const token of tokens) {
-      if (token.type === "link_open" && token.attrGet("title")?.trim().toLowerCase() === "fold") {
-        targets.push(token.attrGet("href"));
-      }
-      if (token.children) visit(token.children);
-    }
-  };
-  visit(markdown.parse(source, {}));
-  return targets;
 }

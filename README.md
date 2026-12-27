@@ -18,7 +18,9 @@ everything locally and reloads a document as soon as the file changes on disk.
   `::: theorem` ... `:::`, shown like a paper's theorem environments (see below)
 - Relative links to other Markdown files open in the same window, and
   Backspace returns to the previous document at the same reading position
-- ProofFold documents, whose folded passages expand in place (see below)
+- `\input{file.md}` brings another Markdown file into the document, in place or
+  folded under a title (see below)
+- HTML comments such as `<!-- to do -->` stay hidden
 - YAML files shown as a readable document, with mathematics (see below)
 - A side-by-side source editor for the open document (see below)
 - Your own LaTeX macros, such as `\eps` or `\supp`, in every document
@@ -28,9 +30,8 @@ everything locally and reloads a document as soon as the file changes on disk.
 
 | Key | Action |
 |---|---|
-| `M` | Open or close the fold map of a ProofFold document |
 | `Backspace` or `,` | Return to where the last link was followed: the previous place in the document, or the previous document |
-| `Esc` | Close the fold map or the keyboard guide |
+| `Esc` | Close the keyboard guide |
 | `Ctrl+O` | Open a Markdown or YAML file |
 | `Ctrl+E` | Open or close the source editor |
 | `Ctrl+S` | Save the source |
@@ -44,8 +45,9 @@ right follows the text as you type, the two sides scroll together, and
 double-clicking a block of the document moves the cursor to its source. `Ctrl+S` saves, keeping the file's line endings and UTF-8
 byte order mark. Before unsaved edits would be lost (closing the editor or the
 window, or opening another document) ProofMD asks whether to save them, and it
-asks before replacing a file that changed on disk while you were editing. In a
-ProofFold document the editor edits the entry file; folds are edited elsewhere.
+asks before replacing a file that changed on disk while you were editing. The
+editor edits the open document only; to edit a file it brings in, open that file
+with **Open** beside its title.
 
 **Copy source**, beside the document name, copies the whole Markdown source
 without opening the editor; while the editor is open it copies the editor's
@@ -98,6 +100,31 @@ A Pandoc fenced div gives a passage a type:
 - A block of any other type is shown with a dashed frame naming its type, and
   a block without a closing `:::` runs to the end of the document and says so.
 
+## Bringing in other files
+
+A line of its own brings another Markdown file into the document, as in LaTeX:
+
+```latex
+\input{sections/setup.md}
+\input[Proof of Lemma 2]{proofs/lemma-2.md}
+```
+
+- Without a title the file is shown in place, as if its text were written there.
+- With a title in brackets only the title shows, and clicking it opens the file
+  below it. The title may contain Markdown and mathematics.
+- The path is relative to the file the line is written in, with `/` between
+  folders, and is written as it is, spaces included. The file must be Markdown.
+- Files brought in may bring in further files. A file that would contain itself
+  is not shown again.
+- ProofMD renders the document again when one of its files changes on disk, and
+  a file that does not exist yet appears once it is written.
+- **Open** beside a title opens the file by itself, and Backspace returns. While
+  a long file is open, **Collapse** at the top of the window closes it. Printing
+  shows every file.
+
+Each file is rendered by itself: footnotes, anchors, and macros defined in one file
+do not reach into another.
+
 ## Math macros
 
 Commands you define once apply to every document. **Keys → Edit math macros**
@@ -113,22 +140,6 @@ ProofMD reads `\newcommand`, `\renewcommand`, `\providecommand`, `\def`, and
 `\DeclareMathOperator` and ignores everything else, so a paper's preamble can be
 pasted as it is. Saving the file re-renders the open document. A `\newcommand`
 written in a document's own math applies to the rest of that document.
-
-## ProofFold documents
-
-A ProofFold document is a folder whose `prooffold.json` names an entry file:
-
-```json
-{ "formatVersion": 1, "entry": "main.md", "foldsDirectory": "folds" }
-```
-
-When the entry file is opened, links titled `"fold"`, such as
-`[Fold: bound the error](folds/error.md "fold")`, expand the linked file in
-place instead of navigating to it. The map shows the complete fold structure;
-selecting a fold there opens it and the folds that contain it. HTML comments
-such as `<!-- to do -->` are hidden. `foldsDirectory` defaults to `folds`. If
-the manifest is missing or invalid, the file opens as ordinary Markdown.
-`DocumentFormats/ProofFold/` contains a template and the authoring rules.
 
 ## Install
 

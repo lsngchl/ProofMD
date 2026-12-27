@@ -69,11 +69,11 @@ internal sealed class ViewerSession
         _askToOverwrite = askToOverwrite;
     }
 
-    /// <summary>Raised after the open document or its ProofFold folders change.</summary>
+    /// <summary>Raised after the open document or the files it brings in change.</summary>
     public event Action? DocumentChanged;
 
     public string? CurrentPath { get; private set; }
-    public ProofFoldStructure? ProofFold { get; private set; }
+    public DocumentInputs? Inputs { get; private set; }
     public int HistoryCount => _history.Count;
     public bool HasDraft => _draft is not null;
 
@@ -100,7 +100,7 @@ internal sealed class ViewerSession
 
             string sourcePath = CurrentPath;
             if (sourceDocument is not null &&
-                (ProofFold is null || !ProofFold.TryResolveDocument(sourceDocument, out sourcePath)))
+                (Inputs is null || !Inputs.TryResolve(sourceDocument, out sourcePath)))
             {
                 return;
             }
@@ -127,7 +127,7 @@ internal sealed class ViewerSession
         }
     });
 
-    /// <summary>Re-reads the open document after it, its folds, or the macros changed on disk.</summary>
+    /// <summary>Re-reads the open document after it, a file it brings in, or the macros changed on disk.</summary>
     public Task ReloadAsync() => RunAsync(async () =>
     {
         string? path = CurrentPath;
@@ -138,18 +138,18 @@ internal sealed class ViewerSession
             try
             {
                 string source = await DocumentFile.ReadTextAsync(path);
-                ProofFoldStructure? proofFold = await Task.Run(() => ProofFoldStructure.TryLoadForEntry(path));
+                DocumentInputs? inputs = await Task.Run(() => FindInputs(path, source, Inputs));
                 Dictionary<string, string>? links = await Task.Run(() => FindLinks(path, source));
                 string? macros = await ReadMacrosAsync();
                 bool unchanged = source == _source && macros == _macros && HaveSameLinks(links, _links) &&
-                    (proofFold is null ? ProofFold is null : proofFold.HasSameContent(ProofFold));
+                    (inputs is null ? Inputs is null : inputs.HasSameContent(Inputs));
                 if (unchanged) return;
 
                 if (source != _source) _revision++;
                 _source = source;
                 _links = links;
                 _macros = macros;
-                ProofFold = proofFold;
+                Inputs = inputs;
                 _post(new
                 {
                     type = "reload-markdown",
@@ -159,7 +159,7 @@ internal sealed class ViewerSession
                     revision = _revision,
                     macros,
                     links,
-                    proofFold = proofFold?.ToMessage(),
+                    inputs = inputs?.ToMessage(),
                 });
                 DocumentChanged?.Invoke();
                 return;
@@ -215,6 +215,10 @@ internal sealed class ViewerSession
     /// <summary>For a YAML document, links for the files its text names (see DocumentReferences).</summary>
     private static Dictionary<string, string>? FindLinks(string path, string source) =>
         MarkdownPaths.IsYaml(path) ? DocumentReferences.Resolve(path, source) : null;
+
+    /// <summary>For a Markdown document, the files it brings in with <c>\input</c> (see DocumentInputs).</summary>
+    private static DocumentInputs? FindInputs(string path, string source, DocumentInputs? previous) =>
+        MarkdownPaths.IsYaml(path) ? null : DocumentInputs.Load(path, source, previous);
 
     private static bool HaveSameLinks(Dictionary<string, string>? first, Dictionary<string, string>? second) =>
         first is null || second is null
@@ -332,7 +336,7 @@ internal sealed class ViewerSession
     }
 
     /// <summary>
-    /// Reads a document and its folds, settles unsaved text of the current one, and only
+    /// Reads a document and the files it brings in, settles unsaved text of the current one, and only
     /// then makes the new document current.
     /// </summary>
     private async Task<OpenResult> OpenCoreAsync(
@@ -344,13 +348,13 @@ internal sealed class ViewerSession
     {
         string fullPath;
         string source;
-        ProofFoldStructure? proofFold;
+        DocumentInputs? inputs;
         Dictionary<string, string>? links;
         try
         {
             fullPath = MarkdownPaths.Canonicalize(Path.GetFullPath(path));
             source = await DocumentFile.ReadTextAsync(fullPath);
-            proofFold = await Task.Run(() => ProofFoldStructure.TryLoadForEntry(fullPath));
+            inputs = await Task.Run(() => FindInputs(fullPath, source, previous: null));
             links = await Task.Run(() => FindLinks(fullPath, source));
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
@@ -370,7 +374,7 @@ internal sealed class ViewerSession
 
         string? previous = CurrentPath;
         CurrentPath = fullPath;
-        ProofFold = proofFold;
+        Inputs = inputs;
         _source = source;
         _links = links;
         _macros = macros;
@@ -406,7 +410,7 @@ internal sealed class ViewerSession
             links = _links,
             restorePosition,
             fragment,
-            proofFold = ProofFold?.ToMessage(),
+            inputs = Inputs?.ToMessage(),
         });
     }
 }

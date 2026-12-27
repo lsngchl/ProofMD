@@ -1,5 +1,0 @@
-# Title
-
-## Main result
-
-## Proof
