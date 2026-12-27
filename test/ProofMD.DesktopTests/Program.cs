@@ -15,6 +15,7 @@ var tests = new (string Name, Func<string, Task> Run)[]
     ("session reload", TestSessionReload),
     ("session editing", TestSessionEditing),
     ("session macros", TestSessionMacros),
+    ("session selection", TestSessionSelection),
     ("YAML documents", TestYamlDocuments),
 };
 
@@ -422,6 +423,47 @@ static async Task TestSessionMacros(string root)
         "Every opened document should carry the macros.");
 }
 
+static async Task TestSessionSelection(string root)
+{
+    string entry = WriteDocument(root, "main.md");
+    File.WriteAllText(entry, "\\input{contents/a.md}\n");
+    string input = WriteDocument(root, "contents/a.md");
+    string recorded = Path.Combine(root, "profile", "selection.json");
+    var probe = new SessionProbe(entry, selectionPath: recorded);
+    await probe.Session.ViewerReadyAsync();
+    int contextId = probe.Last("open-markdown").GetProperty("contextId").GetInt32();
+
+    ViewerMessage message = ViewerMessage.Parse(
+        """{"type":"selection-changed","contextId":CONTEXT,"selection":{"text":"거리 $x<1$","unsaved":true,"parts":[{"file":null,"startLine":1,"endLine":1},{"file":"contents/a.md","startLine":2,"endLine":5},{"file":"other.md","startLine":1,"endLine":1},{"file":null,"startLine":0,"endLine":3}]}}"""
+            .Replace("CONTEXT", contextId.ToString()))!;
+    probe.Session.UpdateSelection(message.ContextId, message.Selection);
+    string text = File.ReadAllText(recorded);
+    JsonElement selection = JsonDocument.Parse(text).RootElement;
+    Assert(text.Contains("거리 $x<1$") && selection.GetProperty("unsaved").GetBoolean() && selection.GetProperty("document").GetString() == entry,
+        "The selected text should be kept readable, with the open document.");
+    Assert(selection.GetProperty("parts").EnumerateArray()
+            .Select(part => (part.GetProperty("path").GetString(), part.GetProperty("startLine").GetInt32(), part.GetProperty("endLine").GetInt32()))
+            .SequenceEqual([(entry, 1, 1), (input, 2, 5)]),
+        "Parts should name files on disk; unknown files and lines should be left out.");
+
+    probe.Session.UpdateSelection(contextId - 1, message.Selection);
+    Assert(!File.Exists(recorded), "A selection in a document no longer open is none.");
+    probe.Session.UpdateSelection(contextId, message.Selection);
+    probe.Session.UpdateSelection(contextId, null);
+    Assert(!File.Exists(recorded), "The file should go when nothing is selected.");
+
+    probe.Session.UpdateSelection(contextId, message.Selection);
+    await probe.Session.OpenAsync(input);
+    Assert(!File.Exists(recorded), "Opening another document should drop the selection.");
+
+    contextId = probe.Last("open-markdown").GetProperty("contextId").GetInt32();
+    probe.Session.UpdateSelection(contextId, new SelectionData("a", false, [new SelectionLines(null, 1, 1)]));
+    File.WriteAllText(recorded, "from another window");
+    probe.Session.UpdateSelection(contextId, null);
+    Assert(File.ReadAllText(recorded) == "from another window", "A window should not remove another window's selection.");
+    Assert(Directory.GetFiles(Path.GetDirectoryName(recorded)!).Length == 1, "No temporary file should stay behind.");
+}
+
 static async Task TestYamlDocuments(string root)
 {
     string topic = Path.Combine(root, "research", "topics", "topic.yaml");
@@ -501,7 +543,7 @@ static void Assert(bool condition, string message)
 /// <summary>Runs a session and records what it posts and reports.</summary>
 internal sealed class SessionProbe
 {
-    public SessionProbe(string? initialPath, string? macrosPath = null)
+    public SessionProbe(string? initialPath, string? macrosPath = null, string? selectionPath = null)
     {
         Session = new ViewerSession(
             initialPath,
@@ -518,7 +560,8 @@ internal sealed class SessionProbe
                 WhileSaving?.Invoke();
                 return OverwriteAnswer;
             },
-            macrosPath);
+            macrosPath,
+            selectionPath);
     }
 
     public ViewerSession Session { get; }

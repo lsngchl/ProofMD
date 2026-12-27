@@ -33,6 +33,9 @@ Host (`desktop/ProofMD/`):
   in the text and resolves the paths; the viewer decides which are shown.
 - `DocumentWatcher.cs` reports changes to the document and those files, missing
   ones included. `DocumentFile.cs` reads documents and saves edited text.
+- `SelectionFile.cs` keeps the reader's selection in `UserProfile.SelectionPath`. The
+  viewer (`selection.js`) sends file ids and source lines, the session turns them into
+  paths.
 - Saving writes only the session's current document; the viewer sends text, never
   a path. Unsaved editor text (`editor-draft`) is held by the session, which asks
   before anything would drop it.

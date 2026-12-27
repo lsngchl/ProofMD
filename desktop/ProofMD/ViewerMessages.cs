@@ -21,6 +21,11 @@ internal readonly record struct DocumentPosition(int? SourceLine, double Offset,
 
 internal readonly record struct DocumentHistoryEntry(string Path, DocumentPosition? Position);
 
+/// <summary>The reader's selection; a part without a file lies in the open document itself.</summary>
+internal sealed record SelectionData(string? Text, bool Unsaved, List<SelectionLines>? Parts);
+
+internal readonly record struct SelectionLines(string? File, int StartLine, int EndLine);
+
 /// <summary>Any message the viewer page posts; each type uses a subset of the fields.</summary>
 internal sealed class ViewerMessage
 {
@@ -34,6 +39,7 @@ internal sealed class ViewerMessage
     public string? Source { get; init; }
     public int? Revision { get; init; }
     public bool? Open { get; init; }
+    public SelectionData? Selection { get; init; }
 
     public DocumentPosition? ValidPosition => Position is { IsValid: true } position ? position : null;
 

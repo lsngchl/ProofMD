@@ -124,6 +124,27 @@ A line of its own brings another Markdown file into the document, as in LaTeX:
 Each file is rendered by itself: footnotes, anchors, and macros defined in one file
 do not reach into another.
 
+## The selection, for other programs
+
+While something is selected in the document, ProofMD keeps where it is in
+`%LOCALAPPDATA%\ProofMD\selection.json`, so that another program can tell which
+place you mean:
+
+```json
+{
+  "time": "2026-12-27T19:40:00+09:00",
+  "document": "C:\\notes\\main.md",
+  "unsaved": false,
+  "text": "Let $x>0$.",
+  "parts": [{ "path": "C:\\notes\\contents\\setup.md", "startLine": 3, "endLine": 3 }]
+}
+```
+
+`parts` lists the files and source lines the selection touches; text brought in from
+another file has that file's path and lines. `text` is what is selected, with formulas
+in LaTeX. `unsaved` means the lines are those of edits not saved yet. The file is
+removed when nothing is selected. With several windows it holds the latest selection.
+
 ## Math macros
 
 Commands you define once apply to every document. **Keys → Edit math macros**

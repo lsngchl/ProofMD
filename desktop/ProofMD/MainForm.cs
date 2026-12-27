@@ -49,7 +49,8 @@ internal sealed class MainForm : Form
         Controls.Add(_webView);
 
         _session = new ViewerSession(
-            markdownPath, PostToViewer, ShowError, AskToSaveDraft, AskToOverwrite, UserProfile.MacrosPath);
+            markdownPath, PostToViewer, ShowError, AskToSaveDraft, AskToOverwrite,
+            UserProfile.MacrosPath, Offscreen ? null : UserProfile.SelectionPath);
         WatchMacros();
         _session.DocumentChanged += ConfigureWatcher;
         _reloadTimer.Tick += async (_, _) =>
@@ -225,6 +226,9 @@ internal sealed class MainForm : Form
                 break;
             case "editor-draft":
                 _session.UpdateDraft(message.ContextId, message.Source, message.Revision);
+                break;
+            case "selection-changed":
+                _session.UpdateSelection(message.ContextId, message.Selection);
                 break;
             case "save-document":
                 await _session.SaveAsync(message.ContextId, message.Source, message.Revision);
@@ -491,6 +495,7 @@ internal sealed class MainForm : Form
             return;
         }
 
+        _session.UpdateSelection(contextId: null, selection: null);
         _watcher?.Dispose();
         _macrosWatcher?.Dispose();
         _reloadTimer.Dispose();

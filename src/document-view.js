@@ -2,6 +2,7 @@ import { activeInputIndex, createInputIndex, findInput } from "./inputs.js";
 import { isYamlName, linkKind } from "./links.js";
 import { adjustMathTagLayout } from "./math-layout.js";
 import { chooseAnchor } from "./position.js";
+import { readSelection } from "./selection.js";
 import { announce, elements, post, waitForPaint } from "./ui.js";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
@@ -284,6 +285,7 @@ function bringIn(element, { fileId, ancestry, key, renderMarkdown }) {
       content.append(message);
       return;
     }
+    content.dataset.inputFile = file.id;
     content.innerHTML = renderMarkdown(file.source, { documentId: file.id, instanceId: ++renderInstance });
     enhance(content, { fileId: file.id, ancestry: [...ancestry, file.id], keyPrefix: key, renderMarkdown });
   };
@@ -425,6 +427,26 @@ export function sourceLineOf(node) {
   return block ? sourceRange(block)?.startLine ?? null : null;
 }
 
+// Selection --------------------------------------------------------------------------
+
+const SELECTION_DELAY_MILLISECONDS = 200;
+let selectionTimer = null;
+let postedSelection = "null";
+
+/** Tells the host what is selected once the selection has settled, and when it is gone. */
+function scheduleSelectionPost() {
+  window.clearTimeout(selectionTimer);
+  selectionTimer = window.setTimeout(() => {
+    const selection = contextId === null ? null : readSelection(elements.preview);
+    const unsaved = draft !== null && draft !== current?.source;
+    const fields = { contextId, selection: selection && { ...selection, unsaved } };
+    const message = selection ? JSON.stringify(fields) : "null";
+    if (message === postedSelection) return;
+    postedSelection = message;
+    post("selection-changed", fields);
+  }, SELECTION_DELAY_MILLISECONDS);
+}
+
 // States -----------------------------------------------------------------------------
 
 function setLoading(visible) {
@@ -525,6 +547,7 @@ export function returnFromJump() {
 export function initDocumentView() {
   elements.preview.addEventListener("click", handleLinkClick);
   elements.preview.addEventListener("auxclick", handleLinkClick);
+  document.addEventListener("selectionchange", scheduleSelectionPost);
   elements.collapseButton.addEventListener("click", collapseActiveInput);
   window.addEventListener("scroll", scheduleCollapseControl, { passive: true });
   window.addEventListener("resize", () => {

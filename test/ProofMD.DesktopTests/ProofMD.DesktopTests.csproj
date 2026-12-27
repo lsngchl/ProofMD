@@ -14,6 +14,7 @@
     <Compile Include="..\..\desktop\ProofMD\DocumentWatcher.cs" Link="DocumentWatcher.cs" />
     <Compile Include="..\..\desktop\ProofMD\MarkdownPaths.cs" Link="MarkdownPaths.cs" />
     <Compile Include="..\..\desktop\ProofMD\NavigationPolicy.cs" Link="NavigationPolicy.cs" />
+    <Compile Include="..\..\desktop\ProofMD\SelectionFile.cs" Link="SelectionFile.cs" />
     <Compile Include="..\..\desktop\ProofMD\ViewerMessages.cs" Link="ViewerMessages.cs" />
     <Compile Include="..\..\desktop\ProofMD\ViewerSession.cs" Link="ViewerSession.cs" />
   </ItemGroup>

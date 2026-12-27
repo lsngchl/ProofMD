@@ -49,19 +49,23 @@ internal sealed class ViewerSession
     private EditorDraft? _draft;
     private readonly string? _macrosPath;
     private string? _macros;
+    private readonly SelectionFile? _selectionFile;
 
     /// <param name="askToSaveDraft">Asks, given the document's name, what to do with unsaved edits.</param>
     /// <param name="askToOverwrite">Asks, given the document's name, whether to replace a file that changed on disk.</param>
     /// <param name="macrosPath">The user's LaTeX macro definitions, sent with every document.</param>
+    /// <param name="selectionPath">Where the reader's selection is kept for other programs.</param>
     public ViewerSession(
         string? initialPath,
         Action<object> post,
         Action<string> showError,
         Func<string, DraftChoice> askToSaveDraft,
         Func<string, bool> askToOverwrite,
-        string? macrosPath = null)
+        string? macrosPath = null,
+        string? selectionPath = null)
     {
         _macrosPath = macrosPath;
+        _selectionFile = selectionPath is null ? null : new SelectionFile(selectionPath);
         _initialPath = initialPath;
         _post = post;
         _showError = showError;
@@ -186,6 +190,28 @@ internal sealed class ViewerSession
     {
         if (CurrentPath is null || contextId != _contextId) return;
         _draft = source is not null && revision is int baseRevision ? new EditorDraft(source, baseRevision) : null;
+    }
+
+    /// <summary>Records what is selected in the open document, or that nothing is.</summary>
+    public void UpdateSelection(int? contextId, SelectionData? selection)
+    {
+        if (_selectionFile is null) return;
+        var parts = new List<SelectionPart>();
+        if (CurrentPath is not null && contextId == _contextId)
+        {
+            foreach (SelectionLines lines in selection?.Parts ?? [])
+            {
+                string path = CurrentPath;
+                if (lines.File is not null && (Inputs is null || !Inputs.TryResolve(lines.File, out path))) continue;
+                if (lines.StartLine >= 1 && lines.EndLine >= lines.StartLine)
+                {
+                    parts.Add(new SelectionPart(path, lines.StartLine, lines.EndLine));
+                }
+            }
+        }
+
+        if (parts.Count > 0) _selectionFile.Write(CurrentPath!, selection!.Unsaved, selection.Text ?? "", parts);
+        else _selectionFile.Clear();
     }
 
     public Task SaveAsync(int? contextId, string? source, int? revision) => RunAsync(async () =>
@@ -381,6 +407,7 @@ internal sealed class ViewerSession
         _revision++;
         _draft = null;
         _contextId++;
+        _selectionFile?.Clear();
 
         if (reason == OpenReason.Direct)
         {
