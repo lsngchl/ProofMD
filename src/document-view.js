@@ -1,4 +1,4 @@
-import { activeInputIndex, createInputIndex, findInput, inputHref } from "./inputs.js";
+import { activeInputIndex, createInputIndex, findInput } from "./inputs.js";
 import { isYamlName, linkKind } from "./links.js";
 import { adjustMathTagLayout } from "./math-layout.js";
 import { chooseAnchor } from "./position.js";
@@ -294,8 +294,6 @@ function bringIn(element, { fileId, ancestry, key, renderMarkdown }) {
     return;
   }
 
-  const summary = element.querySelector(":scope > summary");
-  if (file && !isCycle) summary.prepend(openFileLink(path, fileId));
   inputLoaders.set(element, load);
   keepOpenState(element, key);
   if (element.open) load();
@@ -304,17 +302,6 @@ function bringIn(element, { fileId, ancestry, key, renderMarkdown }) {
     scheduleMathTagLayout();
     scheduleCollapseControl();
   });
-}
-
-/** The link beside a title that opens the file by itself. */
-function openFileLink(path, fileId) {
-  const link = document.createElement("a");
-  link.className = "input-open-link";
-  link.href = inputHref(path);
-  link.textContent = "Open";
-  link.title = `Open ${path} by itself`;
-  if (fileId !== inputs.rootId) link.dataset.sourceDocument = fileId;
-  return link;
 }
 
 function updateCollapseControl() {

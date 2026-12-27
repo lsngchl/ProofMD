@@ -46,8 +46,8 @@ double-clicking a block of the document moves the cursor to its source. `Ctrl+S`
 byte order mark. Before unsaved edits would be lost (closing the editor or the
 window, or opening another document) ProofMD asks whether to save them, and it
 asks before replacing a file that changed on disk while you were editing. The
-editor edits the open document only; to edit a file it brings in, open that file
-with **Open** beside its title.
+editor edits the open document only; a file it brings in is edited by opening that
+file.
 
 **Copy source**, beside the document name, copies the whole Markdown source
 without opening the editor; while the editor is open it copies the editor's
@@ -118,9 +118,8 @@ A line of its own brings another Markdown file into the document, as in LaTeX:
   is not shown again.
 - ProofMD renders the document again when one of its files changes on disk, and
   a file that does not exist yet appears once it is written.
-- **Open** beside a title opens the file by itself, and Backspace returns. While
-  a long file is open, **Collapse** at the top of the window closes it. Printing
-  shows every file.
+- While a long file is open, **Collapse** at the top of the window closes it.
+  Printing shows every file.
 
 Each file is rendered by itself: footnotes, anchors, and macros defined in one file
 do not reach into another.

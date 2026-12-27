@@ -26,11 +26,6 @@ export function findInput(index, fromId, path) {
   return targets && Object.hasOwn(targets, path) ? index.files.get(targets[path]) ?? null : null;
 }
 
-/** A link to `path`, which `\input` takes literally, as LaTeX does. */
-export function inputHref(path) {
-  return path.split("/").map(encodeURIComponent).join("/");
-}
-
 /**
  * Chooses the open file the reader is looking at, for the collapse button: the innermost
  * one that crosses the reading line, otherwise the visible one closest to it.

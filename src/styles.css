@@ -1028,29 +1028,6 @@ a:focus-visible {
   margin-bottom: 0;
 }
 
-/* Opens the file by itself; it stays out of the way until the title is pointed at. */
-.markdown-body .input-open-link {
-  float: right;
-  margin-left: 1em;
-  color: var(--accent-strong);
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  font-size: 0.78rem;
-  font-weight: 650;
-  line-height: 1.75rem;
-  opacity: 0;
-  text-decoration: none;
-}
-
-.markdown-body details.input-file > summary:hover .input-open-link,
-.markdown-body details.input-file[open] > summary .input-open-link,
-.markdown-body .input-open-link:focus-visible {
-  opacity: 1;
-}
-
-.markdown-body .input-open-link:hover {
-  text-decoration: underline;
-}
-
 .markdown-body .input-message {
   color: var(--danger);
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
@@ -1315,8 +1292,7 @@ noscript {
     print-color-adjust: exact;
   }
 
-  .markdown-body :is(.statement-steps, details.input-file) > summary::before,
-  .markdown-body .input-open-link {
+  .markdown-body :is(.statement-steps, details.input-file) > summary::before {
     display: none;
   }
 

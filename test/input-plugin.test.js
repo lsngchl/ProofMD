@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activeInputIndex, createInputIndex, findInput, inputHref } from "../src/inputs.js";
-import { linkKind } from "../src/links.js";
+import { activeInputIndex, createInputIndex, findInput } from "../src/inputs.js";
 import { renderMarkdown } from "../src/renderer.js";
 
 const render = (...lines) => renderMarkdown(lines.join("\n"));
@@ -59,11 +58,6 @@ test("finds files through the paths written in each file", () => {
   assert.equal(findInput(index, "main.md", "b.md"), null);
   assert.equal(findInput(index, "main.md", "constructor"), null);
   assert.equal(findInput(createInputIndex(null), null, "a.md"), null);
-});
-
-test("links to a file by its literal name", () => {
-  assert.equal(inputHref("../my notes/50% #1.md"), "../my%20notes/50%25%20%231.md");
-  assert.equal(linkKind(inputHref("../my notes/50% #1.md")), "document");
 });
 
 test("keeps footnote anchors unique when a file is shown twice", () => {
