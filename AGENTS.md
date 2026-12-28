@@ -53,9 +53,15 @@ Viewer (`src/`):
   `input-plugin.js` renders only the frame of an `\input` line; `document-view.js`
   fills it from `inputs`, looking paths up by the names the host sends
   (`inputs.js`), never resolving them itself.
+- References by number: `references.js` finds them in text, parses labels, and
+  chooses targets; `reference-plugin.js` marks targets (`data-label`) and references
+  (`.reference`, never an `<a>`, so that dragging selects text) in the tokens, and
+  connects the labels of all files before any of them is shown; `document-view.js`
+  opens the files on the way and jumps. They change no text, because `selection.js`
+  must read the same with and without them.
 - Pure logic lives in modules without DOM access (`links.js`, `position.js`,
   `editor-text.js`, `scroll-sync.js`, `macros.js`, `inputs.js`,
-  `yaml-layout.js`, the plugins) and is covered by
+  `references.js`, `yaml-layout.js`, the plugins) and is covered by
   `test/*.test.js`.
 - The user's macro file (`UserProfile.MacrosPath`) travels with every document
   as `macros`; `renderer.compileMacros` turns it into KaTeX macros, and each

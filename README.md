@@ -16,6 +16,8 @@ everything locally and reloads a document as soon as the file changes on disk.
   for links like `[Limits](#limits)`; Backspace returns to where the link was
 - Typed statement blocks written as Pandoc fenced divs, such as
   `::: theorem` ... `:::`, shown like a paper's theorem environments (see below)
+- References by number, such as "Theorem 2.4" or "(2.6.2)", lead to the statement
+  or formula they name, without anything written for it (see below)
 - Relative links to other Markdown files open in the same window, and
   Backspace returns to the previous document at the same reading position
 - `\input{file.md}` brings another Markdown file into the document, in place or
@@ -100,6 +102,33 @@ A Pandoc fenced div gives a passage a type:
 - A block of any other type is shown with a dashed frame naming its type, and
   a block without a closing `:::` runs to the end of the document and says so.
 
+## References by number
+
+A number that names something in the open document is a link to it. Nothing is
+written in the source for this, so renumbering needs no work:
+
+| In the text | Leads to |
+|---|---|
+| `Proposition 2.4.3`, `Thm. 2.4`, `정리 2.4` | the statement block whose label starts with that word and number, such as `**Theorem 2.4 (many sets).**` |
+| `(2.6.2)`, `equation (2.6.2)` | the formula with `\tag{2.6.2}` |
+| `2.7`, `(4.1)`, `2.6에서` | the block whose label starts with the number, such as `**2.7. Title.**` |
+
+- A faint dotted line marks a reference, and it turns into a link under the
+  pointer. A click opens every file and `steps` block around the target, also a
+  file not opened before, and marks the target for a moment. Backspace returns.
+- Each number of a list or range is a link of its own: `Theorems 2.4 and 2.5`,
+  `2.6–2.9`, `(5.1, 5.4)`.
+- Labels are the bold text at the start of statement blocks, in the document and
+  all files it brings in. An item of a list that starts with a label, such as
+  `- **2.7.** Title`, stands in when no block has that label.
+- A label used twice leads to the one in the same file. If that does not decide,
+  the number stays text, as does a number without a target.
+- A number on its own needs a point, as in `2.7`; `Lemma 2` and `(3)` work as well.
+  Amounts and versions (`2.4%`, `2.4배`, `version 2.4`), dates, formulas, code, links,
+  and citations such as `[4, Theorem 2.4]` or `Theorem 2.4 of [4]` stay as they are.
+  So does a statement named right after a link or a file name, which is that file's.
+- YAML documents have no such links.
+
 ## Bringing in other files
 
 A line of its own brings another Markdown file into the document, as in LaTeX:
@@ -122,7 +151,7 @@ A line of its own brings another Markdown file into the document, as in LaTeX:
   Printing shows every file.
 
 Each file is rendered by itself: footnotes, anchors, and macros defined in one file
-do not reach into another.
+do not reach into another. References by number do.
 
 ## The selection, for other programs
 

@@ -7,6 +7,7 @@ import { fencedDivPlugin } from "./fenced-div-plugin.js";
 import { inputPlugin } from "./input-plugin.js";
 import { macroDefinitions } from "./macros.js";
 import { mathPlugin } from "./math-plugin.js";
+import { referencePlugin } from "./reference-plugin.js";
 import { sourceMapPlugin } from "./source-map-plugin.js";
 
 const markdown = new MarkdownIt({ html: false, linkify: true })
@@ -17,7 +18,8 @@ const markdown = new MarkdownIt({ html: false, linkify: true })
   .use(fencedDivPlugin)
   .use(inputPlugin)
   .use(sourceMapPlugin)
-  .use(fileNamePlugin);
+  .use(fileNamePlugin)
+  .use(referencePlugin);
 
 /**
  * Keeps a bare file name such as `notes.md` as text. `.md` is also a web domain, so
@@ -55,13 +57,22 @@ function renderDocumentId(documentId, instanceId) {
 
 /**
  * Renders Markdown. `macros` comes from `compileMacros`; each render gets its own copy,
- * so a `\newcommand` in the document applies to the rest of that document only.
+ * so a `\newcommand` in the document applies to the rest of that document only. References by
+ * number are links where `findReference` finds their target (see reference-plugin.js).
  */
-export function renderMarkdown(source, { documentId, instanceId, macros } = {}) {
+export function renderMarkdown(source, { documentId, instanceId, macros, findReference } = {}) {
   return markdown.render(source, {
     docId: renderDocumentId(documentId, instanceId),
     macros: { ...macros },
+    findReference,
   });
+}
+
+/** The labels in a Markdown text and the paths of the files it brings in, without rendering it. */
+export function readOutline(source) {
+  const outline = {};
+  markdown.parse(source, { outline });
+  return outline;
 }
 
 /** The element id of the first anchor `id` in the render made with these options. */

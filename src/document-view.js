@@ -2,6 +2,7 @@ import { activeInputIndex, createInputIndex, findInput } from "./inputs.js";
 import { isYamlName, linkKind } from "./links.js";
 import { adjustMathTagLayout } from "./math-layout.js";
 import { chooseAnchor } from "./position.js";
+import { connectReferences } from "./reference-plugin.js";
 import { readSelection } from "./selection.js";
 import { announce, elements, post, waitForPaint } from "./ui.js";
 
@@ -15,7 +16,7 @@ let renderInstance = 0;
 let pendingOpen = null;
 // The render options of the open Markdown document itself, which fix its anchors' ids.
 let entryAnchorScope = null;
-// Reading positions to return to, one for each jump to a target in the open document.
+// Places to return to, one for each jump to a target in the open document.
 let jumpOrigins = [];
 let contextId = null;
 // The open document as the host last sent it, and the editor's unsaved text shown instead.
@@ -24,6 +25,10 @@ let draft = null;
 let shownSource = null;
 let compiledMacros = null;
 let inputs = createInputIndex(null);
+// Links references by number to their targets in the open document and its files.
+let references = null;
+// The outlines of the files brought in, by file id, read again only when a file's text changes.
+let outlines = new Map();
 // Files and steps blocks the reader opened, kept open when the document is rendered again.
 let expandedKeys = new Set();
 // Files and steps blocks opened only for printing, closed again afterwards.
@@ -168,8 +173,12 @@ function documentMacros({ compileMacros }) {
 function renderInto(source, name, renderer, yamlView, payload, reload) {
   const macros = documentMacros(renderer);
   const renderMarkdown = (text, options) => renderer.renderMarkdown(text, { ...options, macros });
-  if (!reload) expandedKeys = new Set();
+  if (!reload) {
+    expandedKeys = new Set();
+    outlines = new Map();
+  }
   inputs = createInputIndex(payload);
+  references = null;
   activeInput = null;
   setEmptyStateVisible(false);
   elements.preview.classList.toggle("yaml-document", Boolean(yamlView));
@@ -182,8 +191,12 @@ function renderInto(source, name, renderer, yamlView, payload, reload) {
     });
     entryAnchorScope = null;
   } else {
+    references = connectReferences(source, inputs, (text, file) => readFileOutline(renderer, text, file));
     entryAnchorScope = { documentId: null, instanceId: ++renderInstance };
-    elements.preview.innerHTML = renderMarkdown(source, entryAnchorScope);
+    elements.preview.innerHTML = renderMarkdown(source, {
+      ...entryAnchorScope,
+      findReference: references.finder(inputs.rootId),
+    });
   }
   elements.documentName.textContent = name;
 
@@ -200,6 +213,14 @@ function renderInto(source, name, renderer, yamlView, payload, reload) {
     window.scrollTo({ top: 0, behavior: "auto" });
   }
   scheduleCollapseControl();
+}
+
+function readFileOutline(renderer, text, file) {
+  const known = outlines.get(file);
+  if (known?.text === text) return known.outline;
+  const outline = renderer.readOutline(text);
+  outlines.set(file, { text, outline });
+  return outline;
 }
 
 /** Adds link behavior and the files brought in to freshly rendered Markdown of the file `fileId`. */
@@ -286,7 +307,11 @@ function bringIn(element, { fileId, ancestry, key, renderMarkdown }) {
       return;
     }
     content.dataset.inputFile = file.id;
-    content.innerHTML = renderMarkdown(file.source, { documentId: file.id, instanceId: ++renderInstance });
+    content.innerHTML = renderMarkdown(file.source, {
+      documentId: file.id,
+      instanceId: ++renderInstance,
+      findReference: references?.finder(file.id),
+    });
     enhance(content, { fileId: file.id, ancestry: [...ancestry, file.id], keyPrefix: key, renderMarkdown });
   };
 
@@ -468,6 +493,8 @@ export function showEmptyState() {
   draft = null;
   shownSource = null;
   inputs = createInputIndex(null);
+  references = null;
+  outlines = new Map();
   expandedKeys = new Set();
   activeInput = null;
   elements.collapseButton.hidden = true;
@@ -513,9 +540,10 @@ function handleLinkClick(event) {
     }
     event.preventDefault();
     if (target && elements.preview.contains(target)) {
-      jumpOrigins.push(currentDocumentPosition());
-      revealElement(target);
-      target.scrollIntoView({ block: "start" });
+      jumpFrom(link, () => {
+        revealElement(target);
+        target.scrollIntoView({ block: "start" });
+      });
     } else {
       announce("This link's target is not in the document.");
     }
@@ -536,17 +564,110 @@ function handleLinkClick(event) {
   }
 }
 
+/** Runs `jump`, which moves to a target in the open document, so that the reader can return to `link`. */
+function jumpFrom(link, jump) {
+  jumpOrigins.push({ link, top: link.getBoundingClientRect().top, position: currentDocumentPosition() });
+  jump();
+}
+
 /** Returns to where the last jump within the open document started; false if there was none. */
 export function returnFromJump() {
   const origin = jumpOrigins.pop();
   if (!origin) return false;
-  restoreDocumentPosition(origin);
+  const { link, top, position } = origin;
+  if (elements.preview.contains(link)) {
+    // What the jump opened may have moved the link away from the remembered position.
+    if (!link.getClientRects().length) revealElement(link);
+    window.scrollBy({ top: link.getBoundingClientRect().top - top, behavior: "auto" });
+  } else {
+    restoreDocumentPosition(position);
+  }
   return true;
+}
+
+// References by number -----------------------------------------------------------------
+
+const DRAG_DISTANCE = 3;
+let pressedAt = null;
+
+function handleReferenceClick(event) {
+  const reference = event.target instanceof Element ? event.target.closest(".reference") : null;
+  if (!reference || event.button !== 0) return;
+  // Dragging within the reference, or clicking with Shift, selects text.
+  const moved = pressedAt && Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y);
+  if (event.shiftKey || (event.detail > 0 && moved > DRAG_DISTANCE)) return;
+  // A reference in a title that folds must not fold it.
+  event.preventDefault();
+  followReference(reference);
+}
+
+function handleReferenceKey(event) {
+  if (event.key !== "Enter" || !(event.target instanceof Element) || !event.target.matches(".reference")) return;
+  event.preventDefault();
+  followReference(event.target);
+}
+
+function followReference(reference) {
+  const container = fileContent(reference.dataset.referenceFile ?? null, reference);
+  const [target] = container ? ownElements(container, `[data-label="${reference.dataset.referenceLabel}"]`) : [];
+  if (!target) {
+    announce("This reference's target is not in the document.");
+    return;
+  }
+  jumpFrom(reference, () => {
+    revealElement(target);
+    // A formula is read with the text around it.
+    target.scrollIntoView({ block: target.matches(".math-display") ? "center" : "start" });
+    markArrival(target);
+  });
+}
+
+/** The elements matching `selector` in a file's content, without those of files it brings in. */
+function ownElements(container, selector) {
+  const content = container === elements.preview ? null : container;
+  return [...container.querySelectorAll(selector)].filter((element) => element.closest(".input-content") === content);
+}
+
+/**
+ * The content of the file `file` in the document: the one around `from`, else one the reader
+ * can see, else one already filled in, else the first place that brings the file in.
+ */
+function fileContent(file, from) {
+  if (file === inputs.rootId) return elements.preview;
+  for (let content = from.closest(".input-content"); content; content = content.parentElement.closest(".input-content")) {
+    if (content.dataset.inputFile === file) return content;
+  }
+  const filled = [...elements.preview.querySelectorAll(".input-content")]
+    .filter((content) => content.dataset.inputFile === file);
+  if (filled.length) return filled.find((content) => content.getClientRects().length) ?? filled[0];
+
+  let container = elements.preview;
+  for (const position of references?.route(file) ?? []) {
+    const frame = ownElements(container, ".input-file")[position];
+    if (!frame) return null;
+    inputLoaders.get(frame)?.();
+    container = frame.querySelector(":scope > .input-content");
+  }
+  return container === elements.preview ? null : container;
+}
+
+/** Marks the target of a jump for a moment. */
+function markArrival(target) {
+  for (const marked of elements.preview.querySelectorAll(".is-arrival")) marked.classList.remove("is-arrival");
+  // Reading a size lets the mark start again on a target that still has it.
+  target.getBoundingClientRect();
+  target.classList.add("is-arrival");
+  target.addEventListener("animationend", () => target.classList.remove("is-arrival"), { once: true });
 }
 
 export function initDocumentView() {
   elements.preview.addEventListener("click", handleLinkClick);
   elements.preview.addEventListener("auxclick", handleLinkClick);
+  elements.preview.addEventListener("mousedown", (event) => {
+    pressedAt = { x: event.clientX, y: event.clientY };
+  });
+  elements.preview.addEventListener("click", handleReferenceClick);
+  elements.preview.addEventListener("keydown", handleReferenceKey);
   document.addEventListener("selectionchange", scheduleSelectionPost);
   elements.collapseButton.addEventListener("click", collapseActiveInput);
   window.addEventListener("scroll", scheduleCollapseControl, { passive: true });

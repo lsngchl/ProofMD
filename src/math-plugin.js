@@ -34,7 +34,8 @@ export function mathPlugin(md, options = {}) {
 
   md.renderer.rules.proofmd_math_display_inline = (tokens, index, _options, env) => {
     const rendered = renderMath(tokens[index].content, true, env);
-    return `<span class="math-display">${rendered}</span>`;
+    const attributes = md.renderer.renderAttrs(tokens[index]);
+    return `<span class="math-display"${attributes}>${rendered}</span>`;
   };
 
   md.renderer.rules.proofmd_math_block = (tokens, index, _options, env) => {
