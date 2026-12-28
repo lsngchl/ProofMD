@@ -42,28 +42,30 @@ const inBook = (text) => links(BOOK, text);
 
 test("links statements, formulas and numbered items by their labels", () => {
   assert.deepEqual(
-    linksOf({ "main.md": `${BOOK}\nBy Proposition 2.4.1, Theorem 2.5 and (2.6.2), 2.4는 2.6에서 나온다(2.9).` })["main.md"],
+    linksOf({ "main.md": `${BOOK}\nBy Proposition 2.4.1, Theorem 2.5 and (2.6.2), 앞의 것(2.4)에서 나온다(2.6, 2.9).` })["main.md"],
     [
       "Proposition 2.4.1 > proposition 2.4.1", "Theorem 2.5 > theorem 2.5", "2.6.2 > formula 2.6.2",
-      "2.4 > item 2.4, note 2.4", "2.6 > item 2.6, note 2.6", "2.9 > item 2.9, note 2.9",
+      "2.4 > item 2.4", "2.6 > item 2.6", "2.9 > item 2.9",
     ],
   );
 });
 
+test("leaves a number in a sentence as text, since it may be a value", () => {
+  assert.deepEqual(inBook("2.4는 2.6에서, In 2.4, 값은 2.6이다, 2.4–2.6, (2.4에서), (see 2.6), by 2.6.2"), []);
+  assert.deepEqual(inBook("By Theorem 2.4, 2.5 is the best. Theorem 2.4와 2.5. Lemma 2.4, 2.6"), ["Theorem 2.4", "Theorem 2.4"]);
+  assert.deepEqual(inBook("Note 2.4 and note 2.6"), []);
+});
+
 test("leaves a number without a target as text", () => {
-  assert.deepEqual(inBook("Theorem 2.6, Lemma 2.4, Question 2.4, 2.7, (2.6.3), 2.4.1, (2.4.1), 2.6.2, Section 2.4."), []);
+  assert.deepEqual(inBook("Theorem 2.6, Lemma 2.4, Question 2.4, (2.7), (2.6.3), (2.4.1), Section 2.4."), []);
 });
 
 test("reads lists and ranges, plural and Korean words, and abbreviations", () => {
   assert.deepEqual(inBook("Theorems 2.4 and 2.5."), ["Theorems 2.4", "2.5"]);
-  assert.deepEqual(inBook("2.6–2.9, 2.4-2.6, 2.4~2.9"), ["2.6", "2.9", "2.4", "2.6", "2.4", "2.9"]);
-  assert.deepEqual(inBook("앞의 것(2.4, 3.3–2.6, 2.9)과 2.4와 2.6"), ["2.4", "2.6", "2.9", "2.4", "2.6"]);
+  assert.deepEqual(inBook("Theorem 2.4–2.5, 정리 2.4~2.5"), ["Theorem 2.4", "2.5", "정리 2.4", "2.5"]);
+  assert.deepEqual(inBook("(2.6–2.9) (2.4-2.6) (2.4~2.9)"), ["2.6", "2.9", "2.4", "2.6", "2.4", "2.9"]);
+  assert.deepEqual(inBook("앞의 것(2.4, 3.3–2.6, 2.9)과 dispersion(2.4와 2.6)"), ["2.4", "2.6", "2.9", "2.4", "2.6"]);
   assert.deepEqual(inBook("정리 2.4와 명제 2.4.1, Thm. 2.5, Prop. 2.4.1"), ["정리 2.4", "명제 2.4.1", "Thm. 2.5", "Prop. 2.4.1"]);
-  // The word before the first number of a list need not go with the others.
-  assert.deepEqual(inBook("Theorem 2.4와 2.6, 2.9; Theorems 2.4 and 2.6; Theorem 2.4–2.6"), [
-    "Theorem 2.4", "2.6", "2.9", "Theorems 2.4", "Theorem 2.4",
-  ]);
-  assert.deepEqual(inBook("Question 2.3, 2.6"), []);
   assert.deepEqual(inBook("equation (2.6.2), Eq. 2.6.2, 식 (2.6.2)"), ["2.6.2", "Eq. 2.6.2", "2.6.2"]);
   assert.deepEqual(inBook("이 정리(2.6)와 the theorem (2.9)"), ["2.6", "2.9"]);
 });
@@ -75,11 +77,12 @@ test("keeps a word with its number across emphasis and line ends", () => {
 test("leaves amounts, decimals, dates, versions and file names alone", () => {
   for (const text of [
     "0.52와 1.239", "2.6%", "2.4배", "2.4차원", "2.6 이상", "약 2.4", "about 2.6", "version 2.4", "v2.4", "= 2.4", "$x$2.4",
-    "-2.4", "2.4.5", "12.4", "2.45", "notes-2.4.md", "2.4.md", "2.4-type", "$2.4", "(0.5, 2.6)", "2026-2.4",
+    "-2.4", "f(2.4)", "$f$(2.4)", "(약 2.4)", "(2.4배)", "2.4.5", "12.4", "2.45", "notes-2.4.md", "2.4.md", "2.4-type", "$2.4", "(0.5, 2.6)", "2026-2.4",
     "Theorem 2.4' and 2.4x",
   ]) {
     assert.deepEqual(inBook(text), [], text);
   }
+  assert.deepEqual(inBook("Theorems 2.4 and 2.5 times"), ["Theorems 2.4"]);
   assert.deepEqual(links("$$x\\tag{12}$$", "", "$$x\\tag{27}$$", "", "Seen (2026-12-27) and 2026.12.27, by (12)."), ["12"]);
   assert.deepEqual(links("$$x\\tag{3}$$", "", "The residue (3,840) in (3)."), ["3"]);
 });
@@ -98,7 +101,7 @@ test("leaves statements of a document named beside them alone", () => {
 test("links whole numbers only after a word or as a formula", () => {
   const book = [block("lemma", "Lemma 2."), block("note", "3. Third."), "$$\nx\\tag{2}\n$$\n", "$$\ny\\tag{3}\n$$\n"];
   assert.deepEqual(links(...book, "By Lemma 2, (2) and resolvent (3), 2 of 3 sets."), ["Lemma 2", "2", "3"]);
-  assert.deepEqual(links(...book, "(2) The second case.\n\n$f$(2), f(3)"), []);
+  assert.deepEqual(links(...book, "(2) The second case.\n\n$f$(2), f(3), the pair (2, 3), (2,3)"), []);
 });
 
 test("does not link a label to itself, but links references inside labels", () => {
@@ -109,30 +112,29 @@ test("does not link a label to itself, but links references inside labels", () =
 
 test("uses items of a list where no statement block has the number", () => {
   assert.deepEqual(
-    linksOf({ "main.md": "- **2.7. ★** First.\n- **3.2.** Uses 2.7.\n\nSee 3.2." })["main.md"],
+    linksOf({ "main.md": "- **2.7. ★** First.\n- **3.2.** Uses it (2.7).\n\nSee above (3.2)." })["main.md"],
     ["2.7 > item 2.7", "3.2 > item 3.2"],
   );
-  // A list that announces the statements leads to them.
   assert.deepEqual(
-    linksOf({ "main.md": `- **2.7.** First.\n\n${block("note", "2.7. First.")}\nSee 2.7.` })["main.md"],
-    ["2.7 > item 2.7, note 2.7", "2.7 > item 2.7, note 2.7"],
+    linksOf({ "main.md": `- **2.7.** First.\n\n${block("note", "2.7. First.")}\nSee above (2.7).` })["main.md"],
+    ["2.7 > item 2.7"],
   );
 });
 
 test("finds a statement by its type when the label starts with the number", () => {
   const book = [block("theorem", "2.6. (Many sets.)"), block("note", "2.7 Lemma.")];
-  assert.deepEqual(links(...book, "Theorem 2.6, 2.6, Lemma 2.7, Lemma 2.6."), ["Theorem 2.6", "2.6", "Lemma 2.7"]);
+  assert.deepEqual(links(...book, "Theorem 2.6, (2.6), Lemma 2.7, Lemma 2.6."), ["Theorem 2.6", "2.6", "Lemma 2.7"]);
 });
 
 test("links across files brought in, folded, nested or in place", () => {
   assert.deepEqual(linksOf({
     "main.md": `${block("note", "2.4. Item.")}\n\\input[Title]{a.md}\n\nBy Theorem 2.4 and (2.4.4).`,
-    "a.md": `\\input{b.md}\n\nIn 2.4 and Theorem 2.4.`,
-    "b.md": `::: steps\n**Theorem 2.4.** Text.\n\n$$\nx\\tag{2.4.4}\n$$\n:::\n\nSee 2.4.\n\n\\input{main.md}`,
+    "a.md": `\\input{b.md}\n\nAs before (2.4), by Theorem 2.4.`,
+    "b.md": `::: steps\n**Theorem 2.4.** Text.\n\n$$\nx\\tag{2.4.4}\n$$\n:::\n\nSee above (2.4).\n\n\\input{main.md}`,
   }), {
     "main.md": ["Theorem 2.4 > b.md: theorem 2.4", "2.4.4 > b.md: formula 2.4.4"],
-    "a.md": ["2.4 > main.md: item 2.4, note 2.4", "Theorem 2.4 > b.md: theorem 2.4"],
-    "b.md": ["2.4 > main.md: item 2.4, note 2.4"],
+    "a.md": ["2.4 > main.md: item 2.4", "Theorem 2.4 > b.md: theorem 2.4"],
+    "b.md": ["2.4 > main.md: item 2.4"],
   });
 });
 
@@ -161,7 +163,7 @@ test("tells which files to open to reach a file", () => {
 });
 
 test("changes nothing but the wrapping of references", () => {
-  const source = `${BOOK}\nBy Theorem 2.4, *2.6* & "2.9" <b>.`;
+  const source = `${BOOK}\nBy Theorem 2.4, *Theorem 2.5* & (2.9) <b>.`;
   const { finder } = connectReferences(source, createInputIndex({ id: "main.md" }), readOutline);
   const linked = renderMarkdown(source, { findReference: finder("main.md") });
   assert.equal([...linked.matchAll(/class="reference"/gu)].length, 3);
@@ -202,6 +204,6 @@ test("reads the numbers of formulas", () => {
 
 test("reports where a reference is in the text", () => {
   assert.deepEqual(findReferences("By Theorem 2.4."), [
-    { start: 3, numberStart: 11, end: 14, kind: "theorem", number: "2.4", grouped: false, mayBeItem: false },
+    { start: 3, numberStart: 11, end: 14, kind: "theorem", number: "2.4" },
   ]);
 });

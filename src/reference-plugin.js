@@ -83,12 +83,9 @@ function linkReferences(state, labels, findReference) {
     const inHeading = state.tokens[index - 1]?.type === "heading_open";
 
     const links = new Map();
-    let previousTarget = null;
     for (const reference of findReferences(text)) {
       if (inHeading && reference.start === 0) continue;
-      let target = findReference(reference);
-      if (!target && reference.mayBeItem && previousTarget) target = findReference({ ...reference, kind: null });
-      previousTarget = target;
+      const target = findReference(reference);
       if (!target || (own && own.id === target.id && target.isHere && reference.end <= own.end)) continue;
       const piece = pieces.find(({ start, end }) => start <= reference.numberStart && reference.end <= end);
       if (!piece) continue;

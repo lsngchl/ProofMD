@@ -111,21 +111,22 @@ written in the source for this, so renumbering needs no work:
 |---|---|
 | `Proposition 2.4.3`, `Thm. 2.4`, `정리 2.4` | the statement block whose label starts with that word and number, such as `**Theorem 2.4 (many sets).**` |
 | `(2.6.2)`, `equation (2.6.2)` | the formula with `\tag{2.6.2}` |
-| `2.7`, `(4.1)`, `2.6에서` | the block whose label starts with the number, such as `**2.7. Title.**` |
+| `(2.7)`, `(5.1, 5.4)` | the block whose label starts with the number, such as `**2.7. Title.**` |
 
 - A faint dotted line marks a reference, and it turns into a link under the
   pointer. A click opens every file and `steps` block around the target, also a
   file not opened before, and marks the target for a moment. Backspace returns.
+- Only what is written as a reference is a link. A number in a sentence, as in "the
+  value is 2.7" or "by 2.7", stays text, because it may be a value.
 - Each number of a list or range is a link of its own: `Theorems 2.4 and 2.5`,
-  `2.6–2.9`, `(5.1, 5.4)`.
+  `Theorem 2.4–2.6`, `(5.1, 5.4)`. After a word in the singular, only the first is.
 - Labels are the bold text at the start of statement blocks, in the document and
   all files it brings in. An item of a list that starts with a label, such as
   `- **2.7.** Title`, stands in when no block has that label.
 - A label used twice leads to the one in the same file. If that does not decide,
   the number stays text, as does a number without a target.
-- A number on its own needs a point, as in `2.7`; `Lemma 2` and `(3)` work as well.
-  Amounts and versions (`2.4%`, `2.4배`, `version 2.4`), dates, formulas, code, links,
-  and citations such as `[4, Theorem 2.4]` or `Theorem 2.4 of [4]` stay as they are.
+- Dates, versions, decimals such as `(0.5, 1.5)`, values such as `f(2.7)`, formulas, code,
+  links, and citations such as `[4, Theorem 2.4]` or `Theorem 2.4 of [4]` stay as they are.
   So does a statement named right after a link or a file name, which is that file's.
 - YAML documents have no such links.
 

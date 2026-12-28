@@ -1,5 +1,5 @@
 /**
- * References by number, such as "Proposition 2.4.3", "(2.6.2)" or "2.7", and the labels they
+ * References by number, such as "Proposition 2.4.3", "(2.6.2)" or "(2.7)", and the labels they
  * name. This module knows the text only; `reference-plugin.js` applies it to a document.
  */
 
@@ -47,12 +47,11 @@ const REFERENCE = new RegExp(
 );
 // "2026-12-27", and "3,840" as one number.
 const WRITTEN_WITH_SEPARATORS = /(?<!\d)(?:\d{4}([-./])\d{1,2}(?:\1\d{1,2})?|\d{1,3}(?:,\d{3})+)(?!\d)/gu;
-// What stands between the numbers of a list or range that shares one word.
+// What stands between the numbers of a list, and of a range, that share one word.
 const LIST_GAP = /^\s*(?:(?:[,;·&–—~-]|and\b|or\b|to\b|및|와|과|이나|또는)\s*){1,2}$/iu;
-const DASH_GAP = /^[–~-]$/u;
-// A number that stands on its own starts a word and is not part of a computation.
-const BEFORE_NUMBER = /(?:[\p{L}\p{N}_.\\/#@$€£¥₩%^'’′\uFFFA\uFFFB–~-]|[=<>≤≥≈≃±×+*]\s*|(?<!\p{L})(?:약|대략|about|approximately|factor of)\s+)$/iu;
-// An amount rather than a name: "1.5배", "2.4차원", "1.5 이상".
+const RANGE_GAP = /^\s*[–~-]{1,2}\s*$/u;
+const PLURAL = /(?:s|lemmata|§§)$/iu;
+// An amount rather than a name: "Theorems 2.4 and 2.5 times".
 const AMOUNT = /^(?:\s?(?:%|퍼센트|차원|배(?!\p{L})|이상|이하|미만|초과|(?:times|percent|million|billion)\b)|[년월일인개초])/u;
 // The number names a statement of the document or file named right before or after it.
 const NAMED_BEFORE = /\uFFFB\s*(?:(?:의|에서)\s+)?$/u;
@@ -63,10 +62,10 @@ export const FORMULA = "\uFFFA";
 export const NAMED = "\uFFFB";
 
 /**
- * The references in a line of text: `{ start, numberStart, end, kind, number, grouped, mayBeItem }`.
- * `kind` is null for a number without a word before it, `grouped` marks a number that stands
- * in parentheses, alone or with other numbers, as formulas are cited, and `mayBeItem` marks one
- * whose kind comes from an earlier number in its list and may be wrong.
+ * The references in a line of text: `{ start, numberStart, end, kind, number }`. Only numbers
+ * that are written as references count, since a missing link is better than a wrong one: those
+ * after a word such as "Theorem", which gives the `kind`, and those in parentheses that hold
+ * numbers only, whose `kind` is null. A number that merely stands in a sentence may be a value.
  */
 export function findReferences(source) {
   if (!/\d/u.test(source)) return [];
@@ -85,44 +84,44 @@ export function findReferences(source) {
     const gap = previous ? text.slice(previous.end, start) : "";
     const inList = previous !== null && LIST_GAP.test(gap);
     const named = NAMED_BEFORE.test(text.slice(0, start)) || (inList && previous.named);
-    // In "Theorem 2.4 and 2.7", but not in "Theorems 2.4 and 2.7", the word may end with 2.4.
-    const singular = word ? !/(?:s|lemmata|§§)$/iu.test(word) : Boolean(inList && previous.singular);
-    const mayBeItem = !kind && inList && previous.kind !== null && previous.singular &&
-      !DASH_GAP.test(gap) && !AMOUNT.test(text.slice(end));
-    if (!kind && inList && previous.kind) kind = previous.kind;
-    const group = groupAround(text, numberStart, end);
-    const reference = {
-      start, numberStart, end, kind, number, grouped: group === "numbers", mayBeItem, singular, named,
-    };
-    reference.list = inList ? previous.list : { decimals: false };
-    if (!kind && /^0(?!\d)/u.test(number)) reference.list.decimals = true;
+    let plural = kind !== null && PLURAL.test(word);
+    // "Theorems 2.4 and 2.5" and "Theorem 2.4–2.6" name theorems; "by Theorem 2.4, 2.5 is" need not.
+    if (!kind && inList && previous.kind && !AMOUNT.test(text.slice(end)) &&
+        (previous.plural || RANGE_GAP.test(gap))) {
+      ({ kind, plural } = previous);
+    }
+    previous = { end, kind, plural, named };
 
-    const before = text.slice(0, numberStart);
-    const alone = kind !== null || (
-      (DASH_GAP.test(gap) || !BEFORE_NUMBER.test(before)) && !AMOUNT.test(text.slice(end)));
-    // Statements are numbered "2" too, but on its own only "(2)" names something, a formula.
-    // "f(2)" is a value, and "(2)" at the start of a paragraph counts its paragraphs.
-    const whole = !kind && !number.includes(".");
-    const names = !whole || (reference.grouped && !/(?:^\s*|[A-Za-z\d\uFFFA])\([^()]*$/u.test(before));
-    previous = reference;
-    if (alone && names && !named && group !== "citation" && !NAMED_AFTER.test(text.slice(end))) {
-      references.push(reference);
+    if (named || NAMED_AFTER.test(text.slice(end)) || inBrackets(text, numberStart, end)) continue;
+    if (kind || inNumberParentheses(text, numberStart, end)) {
+      references.push({ start, numberStart, end, kind, number });
     }
   }
-  return references
-    .filter(({ kind, list }) => kind !== null || !list.decimals)
-    .map(({ singular, named, list, ...reference }) => reference);
+  return references;
 }
 
-/** "numbers" in parentheses that hold numbers only, "citation" in square brackets. */
-function groupAround(text, start, end) {
-  const [before, after] = [text.slice(0, start), text.slice(end)];
-  if (/\[[^[\]]*$/u.test(before) && /^[^[\]]*\]/u.test(after)) return "citation";
-  const open = /\(([^()]*)$/u.exec(before);
-  const close = /^([^()]*)\)/u.exec(after);
-  if (!open || !close) return null;
-  const others = `${open[1]} ${close[1]}`.replace(new RegExp(NUMBER, "gu"), "");
-  return /^(?:[\s,;·&–—~-]|and\b|or\b|및|와|과)*$/u.test(others) ? "numbers" : null;
+/** Whether the text stands in square brackets, as a citation does. */
+function inBrackets(text, start, end) {
+  return /\[[^[\]]*$/u.test(text.slice(0, start)) && /^[^[\]]*\]/u.test(text.slice(end));
+}
+
+/**
+ * Whether the number stands in parentheses that hold only numbers, as in "(2.6.2)" and
+ * "(5.1, 5.4)". Those of "f(2.7)" hold a value, those of "(0.5, 1.5)" decimals, those of "(2, 1)" a
+ * tuple, and "(2)" at the start of a paragraph counts its paragraphs.
+ */
+function inNumberParentheses(text, start, end) {
+  const open = /\(([^()]*)$/u.exec(text.slice(0, start));
+  const close = /^([^()]*)\)/u.exec(text.slice(end));
+  if (!open || !close) return false;
+  const before = text.slice(0, open.index);
+  const content = text.slice(open.index + 1, end + close[1].length);
+  if (/(?:\uFFFA|(?<![\p{L}\p{N}])\p{Script=Latin})$/u.test(before)) return false;
+  if (!text.slice(start, end).includes(".")) {
+    return content.trim() === text.slice(start, end) && !/(?:^\s*|[A-Za-z\d])$/u.test(before);
+  }
+  if (/(?<![\d.])0\.\d/u.test(content)) return false;
+  return /^(?:[\s,;·&–—~-]|and\b|or\b|및|와|과)*$/u.test(content.replace(new RegExp(NUMBER, "gu"), ""));
 }
 
 const LABEL_END = String.raw`(?=$|[.:,)](?!\d)|\s*[(（])`;
@@ -174,12 +173,12 @@ export function createReferenceResolver(labels) {
     }
   }
 
-  return ({ kind, number, grouped }, file) => {
+  return ({ kind, number }, file) => {
     const names = kind === "equation"
       ? [formulaName(number)]
       : kind !== null
         ? [`${kind} ${number}`]
-        : [...(grouped ? [formulaName(number)] : []), ...(number.includes(".") ? [itemName(number)] : [])];
+        : [formulaName(number), ...(number.includes(".") ? [itemName(number)] : [])];
     let found = [...new Set(names.flatMap((name) => targets.get(name) ?? []))];
     if (found.some((label) => !label.secondary)) found = found.filter((label) => !label.secondary);
     const near = found.filter((label) => label.file === file);
@@ -191,8 +190,11 @@ export function createReferenceResolver(labels) {
 const itemName = (number) => `item ${number}`;
 export const formulaName = (number) => `formula ${number}`;
 
-/** The names of a block with this label; its type counts as the word the label leaves out. */
+/**
+ * The names of a block with this label; its type counts as the word the label leaves out,
+ * except for a note, since "note 2" may say something else.
+ */
 export function labelNames({ kind, number, isItem }, blockType) {
-  const word = kind ?? blockType;
+  const word = kind ?? (blockType === "note" ? null : blockType);
   return [...(isItem ? [itemName(number)] : []), ...(word ? [`${word} ${number}`] : [])];
 }
