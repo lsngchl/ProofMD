@@ -1,6 +1,6 @@
 # ProofMD
 
-**Latest release: 2.2.0**
+**Latest release: 3.0.0**
 
 [Download the Windows release](https://github.com/lsngchl/ProofMD/releases/latest)
 

@@ -86,7 +86,7 @@ corepack, so it does not need to be on `PATH`.
 - The end-to-end test sets `PROOFMD_OFFSCREEN=1`, so its three ProofMD windows
   open beyond every monitor, take no focus, and use a temporary WebView2
   profile. Run it before a release or after changing the host, the WebView2
-  wiring, or `index.html`. `-ProofFoldDocuments <main.md>...` opens one more
+  wiring, or `index.html`. `-Documents <file.md>...` opens one more
   window per document. With `-UseFileAssociation`, the installed app must be a
   build that supports `PROOFMD_OFFSCREEN`, or its windows appear on screen.
   Launch the app any other way only when necessary, and tell the user first.
@@ -116,9 +116,3 @@ corepack, so it does not need to be on `PATH`.
   tag.
 - `-Local` builds the working tree as `<version>-local` (shown in Installed
   apps) for trying changes on this machine; it is never published.
-
-## ProofFold
-
-`DocumentFormats/ProofFold/README.md` describes the file structure ProofMD reads
-and the sample project. Authoring rules are kept with the research projects that
-use ProofFold. Viewer behavior for ProofFold is described in `README.md`.
