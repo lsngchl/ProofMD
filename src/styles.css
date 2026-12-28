@@ -504,6 +504,8 @@ a:focus-visible {
   padding: 64px 48px 86px;
   font-family: Georgia, "Times New Roman", serif;
   font-size: 1.03rem;
+  /* Georgia's default figures vary in height; formulas have figures of one height. */
+  font-variant-numeric: lining-nums;
   line-height: 1.75;
 }
 
