@@ -434,13 +434,15 @@ static async Task TestSessionSelection(string root)
     int contextId = probe.Last("open-markdown").GetProperty("contextId").GetInt32();
 
     ViewerMessage message = ViewerMessage.Parse(
-        """{"type":"selection-changed","contextId":CONTEXT,"selection":{"text":"거리 $x<1$","unsaved":true,"parts":[{"file":null,"startLine":1,"endLine":1},{"file":"contents/a.md","startLine":2,"endLine":5},{"file":"other.md","startLine":1,"endLine":1},{"file":null,"startLine":0,"endLine":3}]}}"""
+        """{"type":"selection-changed","contextId":CONTEXT,"selection":{"text":"거리 $x<1$","unsaved":true,"partialFormulas":["⟦x⟧<1"],"parts":[{"file":null,"startLine":1,"endLine":1},{"file":"contents/a.md","startLine":2,"endLine":5},{"file":"other.md","startLine":1,"endLine":1},{"file":null,"startLine":0,"endLine":3}]}}"""
             .Replace("CONTEXT", contextId.ToString()))!;
     probe.Session.UpdateSelection(message.ContextId, message.Selection);
     string text = File.ReadAllText(recorded);
     JsonElement selection = JsonDocument.Parse(text).RootElement;
     Assert(text.Contains("거리 $x<1$") && selection.GetProperty("unsaved").GetBoolean() && selection.GetProperty("document").GetString() == entry,
         "The selected text should be kept readable, with the open document.");
+    Assert(selection.GetProperty("partialFormulas").EnumerateArray().Single().GetString() == "⟦x⟧<1",
+        "The selected piece of a formula should be kept.");
     Assert(selection.GetProperty("parts").EnumerateArray()
             .Select(part => (part.GetProperty("path").GetString(), part.GetProperty("startLine").GetInt32(), part.GetProperty("endLine").GetInt32()))
             .SequenceEqual([(entry, 1, 1), (input, 2, 5)]),

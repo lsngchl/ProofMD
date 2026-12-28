@@ -25,10 +25,13 @@ internal sealed class SelectionFile(string path)
     private string? _written;
 
     /// <param name="unsaved">The lines are those of editor text that is not saved yet.</param>
-    public void Write(string document, bool unsaved, string text, IReadOnlyList<SelectionPart> parts)
+    /// <param name="partialFormulas">Formulas selected only in part, as displayed, with that part marked.</param>
+    public void Write(
+        string document, bool unsaved, string text, IReadOnlyList<SelectionPart> parts,
+        IReadOnlyList<string> partialFormulas)
     {
         string content = JsonSerializer.Serialize(
-            new { time = DateTimeOffset.Now, document, unsaved, text, parts }, Options);
+            new { time = DateTimeOffset.Now, document, unsaved, text, partialFormulas, parts }, Options);
         string temporary = $"{path}.{Environment.ProcessId}.tmp";
         try
         {

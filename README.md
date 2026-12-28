@@ -136,13 +136,15 @@ place you mean:
   "document": "C:\\notes\\main.md",
   "unsaved": false,
   "text": "Let $x>0$.",
+  "partialFormulas": ["⟦x⟧>0"],
   "parts": [{ "path": "C:\\notes\\contents\\setup.md", "startLine": 3, "endLine": 3 }]
 }
 ```
 
 `parts` lists the files and source lines the selection touches; text brought in from
 another file has that file's path and lines. `text` is what is selected, with formulas
-in LaTeX. `unsaved` means the lines are those of edits not saved yet. The file is
+in LaTeX, always whole. `partialFormulas` shows each formula of which only a piece is
+selected, as it is displayed, with that piece between `⟦` and `⟧`. `unsaved` means the lines are those of edits not saved yet. The file is
 removed when nothing is selected. With several windows it holds the latest selection.
 
 ## Math macros

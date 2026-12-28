@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mergeLines, tidyText } from "../src/selection.js";
+import { markSelected, mergeLines, tidyText } from "../src/selection.js";
 
 const range = (file, startLine, endLine) => ({ file, startLine, endLine });
 
@@ -16,6 +16,16 @@ test("keeps files apart in reading order", () => {
     mergeLines([range(null, 2, 2), range("contents/a.md", 1, 3), range("contents/a.md", 5, 5), range(null, 11, 11)]),
     [range(null, 2, 2), range("contents/a.md", 1, 5), range(null, 11, 11)],
   );
+});
+
+test("marks the selected piece of a formula", () => {
+  const piece = (text, start = 0, end = 0) => ({ text, start, end });
+  assert.equal(markSelected([piece("a+"), piece("b", 0, 1), piece("+​c", 0, 1), piece("=a+b")]), "a+⟦b+⟧c=a+b");
+  assert.equal(markSelected([piece("∥μ∥", 1, 2)]), "∥⟦μ⟧∥");
+  // All of the formula, or none of its symbols.
+  assert.equal(markSelected([piece("a", 0, 1), piece("+b", 0, 2)]), null);
+  assert.equal(markSelected([piece("a"), piece("​", 0, 1)]), null);
+  assert.equal(markSelected([]), null);
 });
 
 test("puts each block's text on a line of its own", () => {

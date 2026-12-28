@@ -22,7 +22,9 @@ internal readonly record struct DocumentPosition(int? SourceLine, double Offset,
 internal readonly record struct DocumentHistoryEntry(string Path, DocumentPosition? Position);
 
 /// <summary>The reader's selection; a part without a file lies in the open document itself.</summary>
-internal sealed record SelectionData(string? Text, bool Unsaved, List<SelectionLines>? Parts);
+/// <param name="PartialFormulas">Formulas selected only in part, as displayed, with that part marked.</param>
+internal sealed record SelectionData(
+    string? Text, bool Unsaved, List<SelectionLines>? Parts, List<string>? PartialFormulas = null);
 
 internal readonly record struct SelectionLines(string? File, int StartLine, int EndLine);
 

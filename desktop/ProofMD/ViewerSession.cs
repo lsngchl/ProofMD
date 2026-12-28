@@ -210,7 +210,11 @@ internal sealed class ViewerSession
             }
         }
 
-        if (parts.Count > 0) _selectionFile.Write(CurrentPath!, selection!.Unsaved, selection.Text ?? "", parts);
+        if (parts.Count > 0)
+        {
+            _selectionFile.Write(
+                CurrentPath!, selection!.Unsaved, selection.Text ?? "", parts, selection.PartialFormulas ?? []);
+        }
         else _selectionFile.Clear();
     }
 
