@@ -3,6 +3,7 @@ import katex from "katex";
 import footnotePlugin from "markdown-it-footnote";
 import { anchorPlugin, scopedAnchorId } from "./anchor-plugin.js";
 import { commentPlugin } from "./comment-plugin.js";
+import { contentsPlugin } from "./contents-plugin.js";
 import { fencedDivPlugin } from "./fenced-div-plugin.js";
 import { inputPlugin } from "./input-plugin.js";
 import { macroDefinitions } from "./macros.js";
@@ -19,7 +20,8 @@ const markdown = new MarkdownIt({ html: false, linkify: true })
   .use(inputPlugin)
   .use(sourceMapPlugin)
   .use(fileNamePlugin)
-  .use(referencePlugin);
+  .use(referencePlugin)
+  .use(contentsPlugin);
 
 /**
  * Keeps a bare file name such as `notes.md` as text. `.md` is also a web domain, so
@@ -58,17 +60,19 @@ function renderDocumentId(documentId, instanceId) {
 /**
  * Renders Markdown. `macros` comes from `compileMacros`; each render gets its own copy,
  * so a `\newcommand` in the document applies to the rest of that document only. References by
- * number are links where `findReference` finds their target (see reference-plugin.js).
+ * number are links where `findReference` finds their target (see reference-plugin.js), and
+ * `\tableofcontents` shows `contents` (see contents-plugin.js).
  */
-export function renderMarkdown(source, { documentId, instanceId, macros, findReference } = {}) {
+export function renderMarkdown(source, { documentId, instanceId, macros, findReference, contents } = {}) {
   return markdown.render(source, {
     docId: renderDocumentId(documentId, instanceId),
     macros: { ...macros },
     findReference,
+    contents,
   });
 }
 
-/** The labels in a Markdown text and the paths of the files it brings in, without rendering it. */
+/** The labels, headings and items of a Markdown text and the files it brings in, without rendering it. */
 export function readOutline(source) {
   const outline = {};
   markdown.parse(source, { outline });

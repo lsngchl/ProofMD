@@ -1,3 +1,4 @@
+import { listContents } from "./contents-plugin.js";
 import { activeInputIndex, createInputIndex, findInput } from "./inputs.js";
 import { isYamlName, linkKind } from "./links.js";
 import { adjustMathTagLayout } from "./math-layout.js";
@@ -196,6 +197,7 @@ function renderInto(source, name, renderer, yamlView, payload, reload) {
     elements.preview.innerHTML = renderMarkdown(source, {
       ...entryAnchorScope,
       findReference: references.finder(inputs.rootId),
+      contents: fileContents(renderer, inputs.rootId, source),
     });
   }
   elements.documentName.textContent = name;
@@ -204,7 +206,8 @@ function renderInto(source, name, renderer, yamlView, payload, reload) {
     fileId: inputs.rootId,
     ancestry: [inputs.rootId],
     keyPrefix: "",
-    renderMarkdown,
+    renderFile: (file, options) =>
+      renderMarkdown(file.source, { ...options, contents: fileContents(renderer, file.id, source) }),
   });
 
   document.title = `${name} — ProofMD`;
@@ -223,8 +226,14 @@ function readFileOutline(renderer, text, file) {
   return outline;
 }
 
+/** What a `\tableofcontents` in the file `file` lists; `source` is the text of the open document. */
+function fileContents(renderer, file, source) {
+  const textOf = (id) => (id === inputs.rootId ? source : inputs.files.get(id).source);
+  return listContents(file, inputs, (id) => readFileOutline(renderer, textOf(id), id));
+}
+
 /** Adds link behavior and the files brought in to freshly rendered Markdown of the file `fileId`. */
-function enhance(container, { fileId, ancestry, keyPrefix, renderMarkdown }) {
+function enhance(container, { fileId, ancestry, keyPrefix, renderFile }) {
   for (const link of container.querySelectorAll("a[href]")) {
     if (fileId !== inputs.rootId) link.dataset.sourceDocument = fileId;
     const href = link.getAttribute("href");
@@ -244,7 +253,7 @@ function enhance(container, { fileId, ancestry, keyPrefix, renderMarkdown }) {
     steps.addEventListener("toggle", scheduleMathTagLayout);
   });
   files.forEach((element, ordinal) => {
-    bringIn(element, { fileId, ancestry, key: `${keyPrefix}/input:${ordinal}`, renderMarkdown });
+    bringIn(element, { fileId, ancestry, key: `${keyPrefix}/input:${ordinal}`, renderFile });
   });
 
   scheduleMathTagLayout();
@@ -289,7 +298,7 @@ function appendExternalLinkIcon(link) {
  * when it is first opened under one. `key` identifies this place, so a file brought in
  * twice opens and closes independently.
  */
-function bringIn(element, { fileId, ancestry, key, renderMarkdown }) {
+function bringIn(element, { fileId, ancestry, key, renderFile }) {
   const path = element.dataset.inputPath;
   const file = findInput(inputs, fileId, path);
   const isCycle = file !== null && ancestry.includes(file.id);
@@ -313,12 +322,12 @@ function bringIn(element, { fileId, ancestry, key, renderMarkdown }) {
       return;
     }
     content.dataset.inputFile = file.id;
-    content.innerHTML = renderMarkdown(file.source, {
+    content.innerHTML = renderFile(file, {
       documentId: file.id,
       instanceId: ++renderInstance,
       findReference: references?.finder(file.id),
     });
-    enhance(content, { fileId: file.id, ancestry: [...ancestry, file.id], keyPrefix: key, renderMarkdown });
+    enhance(content, { fileId: file.id, ancestry: [...ancestry, file.id], keyPrefix: key, renderFile });
   };
 
   if (!file || isCycle) element.classList.add("is-error");
@@ -591,13 +600,15 @@ export function returnFromJump() {
   return true;
 }
 
-// References by number -----------------------------------------------------------------
+// References by number, and entries of a table of contents --------------------------------
+
+const REFERENCE_SELECTOR = ".reference, .contents-link";
 
 const DRAG_DISTANCE = 3;
 let pressedAt = null;
 
 function handleReferenceClick(event) {
-  const reference = event.target instanceof Element ? event.target.closest(".reference") : null;
+  const reference = event.target instanceof Element ? event.target.closest(REFERENCE_SELECTOR) : null;
   if (!reference || event.button !== 0) return;
   // Dragging within the reference, or clicking with Shift, selects text.
   const moved = pressedAt && Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y);
@@ -608,14 +619,18 @@ function handleReferenceClick(event) {
 }
 
 function handleReferenceKey(event) {
-  if (event.key !== "Enter" || !(event.target instanceof Element) || !event.target.matches(".reference")) return;
+  if (event.key !== "Enter" || !(event.target instanceof Element) || !event.target.matches(REFERENCE_SELECTOR)) return;
   event.preventDefault();
   followReference(event.target);
 }
 
 function followReference(reference) {
-  const container = fileContent(reference.dataset.referenceFile ?? null, reference);
-  const [target] = container ? ownElements(container, `[data-label="${reference.dataset.referenceLabel}"]`) : [];
+  const { referenceFile, referenceLabel, referenceEntry } = reference.dataset;
+  const container = fileContent(referenceFile ?? null, reference);
+  const selector = referenceEntry === undefined
+    ? `[data-label="${referenceLabel}"]`
+    : `[data-contents-entry="${referenceEntry}"]`;
+  const [target] = container ? ownElements(container, selector) : [];
   if (!target) {
     announce("This reference's target is not in the document.");
     return;

@@ -59,6 +59,10 @@ Viewer (`src/`):
   connects the labels of all files before any of them is shown; `document-view.js`
   opens the files on the way and jumps. They change no text, because `selection.js`
   must read the same with and without them.
+- `contents-plugin.js` renders `\tableofcontents`. It marks headings and items with
+  `data-contents-entry` and lists them in each file's outline, next to the labels;
+  `listContents` joins the outlines of the files shown in place, and `document-view.js` follows an entry
+  as it follows a reference.
 - Pure logic lives in modules without DOM access (`links.js`, `position.js`,
   `editor-text.js`, `scroll-sync.js`, `macros.js`, `inputs.js`, `saved-documents.js`,
   `references.js`, `yaml-layout.js`, the plugins) and is covered by

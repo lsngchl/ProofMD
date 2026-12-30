@@ -22,6 +22,7 @@ everything locally and reloads a document as soon as the file changes on disk.
   Backspace returns to the previous document at the same reading position
 - `\input{file.md}` brings another Markdown file into the document, in place or
   folded under a title (see below)
+- `\tableofcontents` lists the headings and numbered items of the document (see below)
 - HTML comments such as `<!-- to do -->` stay hidden
 - YAML files shown as a readable document, with mathematics (see below)
 - A side-by-side source editor for the open document (see below)
@@ -169,6 +170,20 @@ A line of its own brings another Markdown file into the document, as in LaTeX:
 
 Each file is rendered by itself: footnotes, anchors, and macros defined in one file
 do not reach into another. References by number do.
+
+## Table of contents
+
+A line `\tableofcontents` of its own shows the document's table of contents there, named
+“Contents”, or “목차” when its titles are in Korean. A click on an entry goes to its
+place, and Backspace returns.
+
+- It lists the headings, and under them the numbered items: statement blocks whose label
+  starts with a number, such as `**2.7. Title.**`. Blocks such as `**Theorem 2.7.**` are not
+  listed, nor is anything inside another block.
+- The title of the document, a single `#` heading at its beginning, is left out.
+- A file shown in place with `\input{file.md}` is listed as if its text were written there. A file
+  folded under a title is not, and neither is a document that is only linked.
+- In a file brought in, the command lists that file.
 
 ## The selection, for other programs
 

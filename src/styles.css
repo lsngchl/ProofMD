@@ -600,8 +600,96 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
-.markdown-body [data-label] {
+.markdown-body :is([data-label], [data-contents-entry]) {
   scroll-margin-top: 88px;
+}
+
+/* `\tableofcontents` */
+.markdown-body .contents {
+  margin: 1.8em 0 2.4em;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  line-height: 1.5;
+}
+
+.markdown-body .contents-heading {
+  padding: 0.72em 1.5em 0.66em;
+  border-bottom: 1px solid var(--line);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.86rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.markdown-body .contents ul {
+  margin: 0;
+  padding: 0.7em 0.9em 0.85em 1.5em;
+  list-style: none;
+}
+
+.markdown-body .contents p {
+  margin: 0;
+  padding: 0.8em 1.5em;
+  color: var(--muted);
+}
+
+.markdown-body .contents li {
+  margin: 0;
+  padding: 0;
+}
+
+.markdown-body .contents .contents-depth-1 {
+  padding-left: 1.3em;
+}
+
+.markdown-body .contents .contents-depth-2 {
+  padding-left: 2.6em;
+}
+
+.markdown-body .contents .contents-depth-3 {
+  padding-left: 3.9em;
+}
+
+/* Titles that go over a line stay clear of the numbers. */
+.markdown-body .contents-link {
+  display: flex;
+  gap: 0.6em;
+  padding: 0.24em 0.6em;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.markdown-body .contents-number {
+  flex: none;
+  min-width: 2.9em;
+  color: var(--accent);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.markdown-body .contents-title {
+  min-width: 0;
+}
+
+.markdown-body .contents-group > .contents-link {
+  font-weight: 700;
+}
+
+.markdown-body .contents-group:not(:first-child) {
+  margin-top: 0.5em;
+}
+
+.markdown-body .contents-link:hover {
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+
+.markdown-body .contents-link:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: -2px;
 }
 
 /* The target a reference led to, marked until the reader's eye has found it. */
@@ -1337,7 +1425,7 @@ noscript {
     overflow: visible;
   }
 
-  .markdown-body .statement {
+  .markdown-body :is(.statement, .contents) {
     break-inside: avoid;
     print-color-adjust: exact;
   }

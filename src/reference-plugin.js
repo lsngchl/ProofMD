@@ -61,8 +61,8 @@ function readLabels(tokens) {
   return labels;
 }
 
-/** The bold text a paragraph starts with, up to its first formula. */
-function boldStart({ children }) {
+/** The bold text the inline token of a paragraph starts with, up to its first formula. */
+export function boldStart({ children }) {
   let index = 0;
   while (children[index]?.type === "proofmd_anchor" || (children[index]?.type === "text" && !children[index].content)) {
     index += 1;
