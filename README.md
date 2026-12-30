@@ -26,6 +26,8 @@ everything locally and reloads a document as soon as the file changes on disk.
 - YAML files shown as a readable document, with mathematics (see below)
 - A side-by-side source editor for the open document (see below)
 - Your own LaTeX macros, such as `\eps` or `\supp`, in every document
+- **Save as HTML**: one file that shows the document in any browser as ProofMD
+  does (see below)
 - Light and dark themes, and print styles
 
 ## Keyboard
@@ -54,6 +56,20 @@ file.
 **Copy source**, beside the document name, copies the whole Markdown source
 without opening the editor; while the editor is open it copies the editor's
 text, unsaved edits included.
+
+## Saving as HTML
+
+**Save as HTML**, beside the document name, saves the open document as one HTML
+file. It needs neither ProofMD nor a connection: it holds the viewer itself, the
+fonts, your macros, and the documents, so a browser shows everything as ProofMD
+does, with folded proofs, references by number, and both themes.
+
+The file also holds the documents that the open one links to, directly or through
+one another, in its folder and the folders below. So saving the `main.md` of a book
+saves its chapters, and a link leads to a chapter as in ProofMD; the browser's Back
+button returns. A link to any other document is plain text there. The page does not
+follow later changes: save it again to bring it up to date. It contains the Markdown
+source of its documents, comments included.
 
 ## YAML files
 

@@ -31,7 +31,7 @@
         </button>
         <button
           id="editButton"
-          class="quiet-button"
+          class="quiet-button app-only"
           type="button"
           aria-controls="editorPane"
           aria-pressed="false"
@@ -51,7 +51,7 @@
           Keys
         </button>
         <button id="themeButton" class="quiet-button" type="button">Dark</button>
-        <button id="openButton" class="open-button" type="button" title="Open a Markdown or YAML file (Ctrl+O)">Open</button>
+        <button id="openButton" class="open-button app-only" type="button" title="Open a Markdown or YAML file (Ctrl+O)">Open</button>
       </div>
     </header>
 
@@ -85,20 +85,20 @@
           <dt><kbd>Esc</kbd></dt>
           <dd>Close this guide</dd>
         </div>
-        <div>
+        <div class="app-only">
           <dt><kbd>Ctrl</kbd><span>+</span><kbd>O</kbd></dt>
           <dd>Open a Markdown or YAML file</dd>
         </div>
-        <div>
+        <div class="app-only">
           <dt><kbd>Ctrl</kbd><span>+</span><kbd>E</kbd></dt>
           <dd>Edit the source side by side, or close the editor</dd>
         </div>
-        <div>
+        <div class="app-only">
           <dt><kbd>Ctrl</kbd><span>+</span><kbd>S</kbd></dt>
           <dd>Save the source</dd>
         </div>
       </dl>
-      <div class="key-guide-footer">
+      <div class="key-guide-footer app-only">
         <button
           id="macrosButton"
           class="quiet-button"
@@ -150,15 +150,26 @@
           <div class="document-identity">
             <p id="documentName" class="document-name">No document open</p>
           </div>
-          <button
-            id="copySourceButton"
-            class="quiet-button"
-            type="button"
-            title="Copy the Markdown source, including unsaved edits"
-            disabled
-          >
-            Copy source
-          </button>
+          <div class="document-actions app-only">
+            <button
+              id="saveHtmlButton"
+              class="quiet-button"
+              type="button"
+              title="Save the document, with the documents of its folder that it links to, as one HTML file for any browser"
+              disabled
+            >
+              Save as HTML
+            </button>
+            <button
+              id="copySourceButton"
+              class="quiet-button"
+              type="button"
+              title="Copy the Markdown source, including unsaved edits"
+              disabled
+            >
+              Copy source
+            </button>
+          </div>
         </div>
 
         <div class="document-content">

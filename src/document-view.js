@@ -4,7 +4,7 @@ import { adjustMathTagLayout } from "./math-layout.js";
 import { chooseAnchor } from "./position.js";
 import { connectReferences } from "./reference-plugin.js";
 import { readSelection } from "./selection.js";
-import { announce, elements, post, waitForPaint } from "./ui.js";
+import { announce, elements, host, post, waitForPaint } from "./ui.js";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const SOURCE_BLOCK_SELECTOR = "[data-source-start-line][data-source-end-line]";
@@ -227,7 +227,13 @@ function readFileOutline(renderer, text, file) {
 function enhance(container, { fileId, ancestry, keyPrefix, renderMarkdown }) {
   for (const link of container.querySelectorAll("a[href]")) {
     if (fileId !== inputs.rootId) link.dataset.sourceDocument = fileId;
-    if (linkKind(link.getAttribute("href")) === "external") appendExternalLinkIcon(link);
+    const href = link.getAttribute("href");
+    const kind = linkKind(href);
+    if (kind === "external") appendExternalLinkIcon(link);
+    // In a saved page, a link to a document that is not in it is plain text.
+    if (kind === "document" && host.isSavedPage && !host.canOpen(href, link.dataset.sourceDocument ?? null)) {
+      link.removeAttribute("href");
+    }
   }
 
   // The keys count steps blocks and files in this container only; a file's own are under its key.

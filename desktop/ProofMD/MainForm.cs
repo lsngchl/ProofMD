@@ -10,6 +10,7 @@ internal sealed class MainForm : Form
     private const int ReloadDebounceMilliseconds = 250;
     private const int ViewerStartTimeoutMilliseconds = 8000;
     private static readonly HashSet<string> ContextMenuItems = ["undo", "redo", "cut", "copy", "paste", "selectAll", "print"];
+    private static readonly string ViewerDirectory = Path.Combine(AppContext.BaseDirectory, "Viewer");
     private const int WsExToolWindow = 0x00000080;
     private const int WsExNoActivate = 0x08000000;
 
@@ -86,8 +87,7 @@ internal sealed class MainForm : Form
 
     private async Task InitializeViewerAsync()
     {
-        string viewerDirectory = Path.Combine(AppContext.BaseDirectory, "Viewer");
-        if (!File.Exists(Path.Combine(viewerDirectory, "index.html")))
+        if (!File.Exists(Path.Combine(ViewerDirectory, "index.html")))
         {
             throw new InvalidOperationException("The installed ProofMD viewer files were not found.");
         }
@@ -133,7 +133,7 @@ internal sealed class MainForm : Form
 
         core.SetVirtualHostNameToFolderMapping(
             new Uri(ViewerEntryUri).Host,
-            viewerDirectory,
+            ViewerDirectory,
             CoreWebView2HostResourceAccessKind.DenyCors);
         core.Navigate(ViewerEntryUri);
     }
@@ -239,6 +239,12 @@ internal sealed class MainForm : Form
             case "editor-visibility":
                 if (message.Open is bool open) SetEditorWidth(open);
                 break;
+            case "save-html":
+                if (ChooseHtmlFile() is string htmlPath)
+                {
+                    await _session.SaveHtmlAsync(Path.Combine(ViewerDirectory, "saved-page.html"), htmlPath);
+                }
+                break;
             case "open-macros-file":
                 OpenMacrosFile();
                 break;
@@ -312,6 +318,22 @@ internal sealed class MainForm : Form
         {
             dialog.InitialDirectory = currentDirectory;
         }
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
+    }
+
+    private string? ChooseHtmlFile()
+    {
+        if (_session.CurrentPath is not string path) return null;
+        using var dialog = new SaveFileDialog
+        {
+            AddExtension = true,
+            DefaultExt = "html",
+            FileName = Path.GetFileNameWithoutExtension(path) + ".html",
+            Filter = "HTML files (*.html)|*.html",
+            InitialDirectory = Path.GetDirectoryName(path),
+            OverwritePrompt = true,
+            Title = "Save as HTML",
+        };
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
     }
 

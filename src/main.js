@@ -17,7 +17,7 @@ import {
   saveEditor,
   toggleEditor,
 } from "./editor-view.js";
-import { elements, host, post, waitForPaint } from "./ui.js";
+import { announce, elements, host, post, waitForPaint } from "./ui.js";
 
 const THEME_STORAGE_KEY = "proofmd-theme";
 
@@ -29,9 +29,26 @@ function applyTheme(theme) {
 
 // Follows the operating system until the user picks a theme explicitly.
 function initialTheme() {
-  const saved = localStorage.getItem(THEME_STORAGE_KEY);
+  const saved = savedTheme();
   if (saved === "light" || saved === "dark") return saved;
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+// A browser may refuse storage to a saved HTML page.
+function savedTheme() {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveTheme(theme) {
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // The theme then lasts until the page is closed.
+  }
 }
 
 function setKeyGuideOpen(open) {
@@ -63,7 +80,7 @@ function handleKey(event) {
 
 // Other Ctrl shortcuts (find, copy, paste, undo, print) belong to the WebView.
 function handleCtrlKey(event) {
-  if (event.altKey || event.metaKey) return;
+  if (host.isSavedPage || event.altKey || event.metaKey) return;
   const key = event.key.toLowerCase();
   if (key === "o") {
     event.preventDefault();
@@ -75,6 +92,17 @@ function handleCtrlKey(event) {
     event.preventDefault();
     saveEditor();
   }
+}
+
+let htmlSavedTimer = null;
+
+function showHtmlSaved() {
+  elements.saveHtmlButton.textContent = "Saved";
+  announce("The document was saved as HTML.");
+  window.clearTimeout(htmlSavedTimer);
+  htmlSavedTimer = window.setTimeout(() => {
+    elements.saveHtmlButton.textContent = "Save as HTML";
+  }, 1600);
 }
 
 function setDropOverlay(visible) {
@@ -89,11 +117,12 @@ applyTheme(initialTheme());
 elements.themeButton.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   applyTheme(next);
-  localStorage.setItem(THEME_STORAGE_KEY, next);
+  saveTheme(next);
 });
 elements.openButton.addEventListener("click", () => post("open-file-dialog"));
 elements.keyGuideButton.addEventListener("click", () => setKeyGuideOpen(elements.keyGuidePanel.hidden));
 elements.keyGuideCloseButton.addEventListener("click", () => setKeyGuideOpen(false));
+elements.saveHtmlButton.addEventListener("click", () => post("save-html"));
 elements.macrosButton.addEventListener("click", () => {
   setKeyGuideOpen(false);
   post("open-macros-file");
@@ -108,7 +137,7 @@ document.addEventListener("click", (event) => {
 document.addEventListener("keydown", handleKey);
 
 // Only dragged files open documents; dragged text belongs to the editor.
-const isFileDrag = (event) => event.dataTransfer?.types.includes("Files") === true;
+const isFileDrag = (event) => !host.isSavedPage && event.dataTransfer?.types.includes("Files") === true;
 for (const eventName of ["dragenter", "dragover"]) {
   window.addEventListener(eventName, (event) => {
     if (!isFileDrag(event)) return;
@@ -132,6 +161,7 @@ host.addEventListener("message", async ({ data: message }) => {
     case "open-markdown":
       openDocument(message);
       editorDocumentOpened(message);
+      elements.saveHtmlButton.disabled = false;
       break;
     case "reload-markdown":
       reloadDocument(message);
@@ -143,9 +173,13 @@ host.addEventListener("message", async ({ data: message }) => {
     case "editor-closed":
       editorClosedByHost(message);
       break;
+    case "html-saved":
+      showHtmlSaved();
+      break;
     case "show-empty-state":
       showEmptyState();
       editorDocumentClosed();
+      elements.saveHtmlButton.disabled = true;
       break;
     case "host-window-visible":
       await waitForPaint();

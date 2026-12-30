@@ -226,6 +226,28 @@ internal sealed class ViewerSession
         }
     });
 
+    /// <summary>
+    /// Saves the open document as one HTML file (see SavedPage), with unsaved editor text as shown.
+    /// </summary>
+    public Task SaveHtmlAsync(string templatePath, string targetPath) => RunAsync(async () =>
+    {
+        if (CurrentPath is not string path || _source is null) return;
+        try
+        {
+            string template = await DocumentFile.ReadTextAsync(templatePath);
+            string source = _draft?.Source ?? _source;
+            string page = await Task.Run(() => SavedPage.CreateAsync(template, path, source, _macros));
+            await DocumentFile.WriteTextAsync(targetPath, page);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+        {
+            _showError($"{Path.GetFileName(targetPath)} could not be saved.\n\n{exception.Message}");
+            return;
+        }
+        _post(new { type = "html-saved" });
+    });
+
     /// <summary>Lets the editor close once its unsaved text has been saved or discarded.</summary>
     public Task CloseEditorAsync(int? contextId) => RunAsync(async () =>
     {

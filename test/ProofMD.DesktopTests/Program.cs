@@ -17,6 +17,7 @@ var tests = new (string Name, Func<string, Task> Run)[]
     ("session macros", TestSessionMacros),
     ("session selection", TestSessionSelection),
     ("YAML documents", TestYamlDocuments),
+    ("saved HTML pages", TestSavedPages),
 };
 
 int failures = 0;
@@ -535,6 +536,55 @@ static string WriteDocument(string root, string relativePath)
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     File.WriteAllText(path, $"# {Path.GetFileNameWithoutExtension(path)}\n");
     return path;
+}
+
+static async Task TestSavedPages(string root)
+{
+    string book = Path.Combine(root, "book");
+    string main = WriteDocument(book, "main.md");
+    string text = "[Part](parts/First%20Part.md#a) [again](PARTS/first%20part.md) [Out](../other.md) [Gone](gone.md)\n\n" +
+        "\\input[Step]{contents/step.md}\n\n[ref]: notes.md\n\n한글 </script><!--\n";
+    File.WriteAllText(main, text);
+    WriteDocument(root, "other.md");
+    WriteDocument(book, "notes.md");
+    File.WriteAllText(WriteDocument(book, "parts/First Part.md"), "[Back](../main.md) [Topic](topic.yaml)\n");
+    File.WriteAllText(WriteDocument(book, "parts/topic.yaml"), "record: record.md\n");
+    WriteDocument(book, "parts/record.md");
+    File.WriteAllText(WriteDocument(book, "contents/step.md"), "[Related](related.md)\n");
+    WriteDocument(book, "contents/related.md");
+    string macros = Path.Combine(root, "macros.tex");
+    File.WriteAllText(macros, "\\newcommand{\\eps}{\\varepsilon}");
+    string template = Path.Combine(root, "template.html");
+    File.WriteAllText(template, "<script>PROOFMD_DOCUMENTS</script>");
+    string target = Path.Combine(root, "page.html");
+
+    var probe = new SessionProbe(main, macros);
+    await probe.Session.ViewerReadyAsync();
+    await probe.Session.SaveHtmlAsync(template, target);
+    Assert(probe.Errors.Count == 0 && probe.Types().Last() == "html-saved", "Saving should be confirmed.");
+
+    string page = File.ReadAllText(target);
+    Assert(page.IndexOf("</script>", StringComparison.Ordinal) == page.Length - "</script>".Length && page.Contains("한글"),
+        "Text in a document must not end the script element, and letters should stay readable.");
+    JsonElement data = JsonDocument.Parse(page["<script>".Length..^"</script>".Length]).RootElement;
+    JsonElement[] documents = [.. data.GetProperty("documents").EnumerateArray()];
+    string[] paths = [.. documents.Select(document => document.GetProperty("path").GetString()!)];
+    Assert(paths[0] == "main.md" && paths.Order(StringComparer.Ordinal).SequenceEqual(
+            ["contents/related.md", "main.md", "notes.md", "parts/First Part.md", "parts/record.md", "parts/topic.yaml"]),
+        $"The page should hold the linked documents of the folder, each once: {string.Join(", ", paths)}");
+    Assert(documents[0].GetProperty("source").GetString() == text &&
+        documents[0].GetProperty("inputs").GetProperty("files")[0].GetProperty("id").GetString() == "contents/step.md" &&
+        data.GetProperty("macros").GetString()!.Contains("eps"),
+        "A document should be saved as the viewer gets it, with the macros.");
+
+    JsonElement opened = probe.Last("open-markdown");
+    probe.Session.UpdateDraft(opened.GetProperty("contextId").GetInt32(), "# Draft\n", opened.GetProperty("revision").GetInt32());
+    await probe.Session.SaveHtmlAsync(template, target);
+    Assert(File.ReadAllText(target).Contains("# Draft") && File.ReadAllText(main) == text,
+        "Unsaved text should be saved as shown, without changing the document.");
+
+    await probe.Session.SaveHtmlAsync(Path.Combine(root, "missing.html"), target);
+    Assert(probe.Errors.Count == 1, "A page that cannot be saved should be reported.");
 }
 
 static void Assert(bool condition, string message)

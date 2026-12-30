@@ -60,7 +60,7 @@ Viewer (`src/`):
   opens the files on the way and jumps. They change no text, because `selection.js`
   must read the same with and without them.
 - Pure logic lives in modules without DOM access (`links.js`, `position.js`,
-  `editor-text.js`, `scroll-sync.js`, `macros.js`, `inputs.js`,
+  `editor-text.js`, `scroll-sync.js`, `macros.js`, `inputs.js`, `saved-documents.js`,
   `references.js`, `yaml-layout.js`, the plugins) and is covered by
   `test/*.test.js`.
 - The user's macro file (`UserProfile.MacrosPath`) travels with every document
@@ -68,6 +68,13 @@ Viewer (`src/`):
   render gets its own copy.
 - Messages are JSON objects with a `type`. A new type needs both
   `MainForm.HandleMessageAsync` and the handler in `main.js`.
+- A saved HTML page is the same viewer with another host. `vite build --mode
+  saved-page` puts `index.html`, script, styles, and fonts into one file,
+  `saved-page.html`; `SavedPage.cs` fills in the documents, in the form of
+  `open-markdown`; and `saved-page-host.js` answers the viewer's messages from them.
+  Elements of the page that only the app can serve have the class `app-only`, and
+  `host.isSavedPage` tells the viewer where it runs. A new message or field that a
+  reader needs must be answered there too.
 - To check the UI without the host, serve `dist-desktop/` with a script that
   defines `window.chrome.webview` before the viewer module loads, records
   `postMessage` calls, and delivers host messages to the registered listener.

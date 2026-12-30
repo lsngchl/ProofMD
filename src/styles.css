@@ -428,6 +428,17 @@ a:focus-visible {
   background: var(--surface-muted);
 }
 
+.document-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+/* Tools of the app that a saved HTML page does not have (see saved-page-host.js). */
+[data-saved-page] .app-only {
+  display: none;
+}
+
 .document-content {
   position: relative;
   min-height: calc(100vh - 130px);
@@ -563,7 +574,8 @@ a:focus-visible {
   margin-bottom: 0.55em;
 }
 
-.markdown-body a {
+/* Without an address, a link is to a document that is not in the saved page: plain text. */
+.markdown-body a[href] {
   color: var(--accent);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;

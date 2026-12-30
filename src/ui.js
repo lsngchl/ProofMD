@@ -1,5 +1,5 @@
-/** The desktop host. The viewer only ever runs inside ProofMD's WebView2. */
-export const host = window.chrome.webview;
+/** What the viewer runs in: ProofMD's WebView2, or its stand-in in a saved HTML page (see saved-page-host.js). */
+export const host = window.savedPageHost ?? window.chrome.webview;
 
 const byId = (id) => document.getElementById(id);
 
@@ -21,6 +21,7 @@ export const elements = {
   macrosButton: byId("macrosButton"),
   openButton: byId("openButton"),
   preview: byId("preview"),
+  saveHtmlButton: byId("saveHtmlButton"),
   status: byId("status"),
   themeButton: byId("themeButton"),
   topbar: document.querySelector(".topbar"),
