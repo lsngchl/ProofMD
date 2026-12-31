@@ -248,6 +248,12 @@ internal sealed class ViewerSession
         }
     });
 
+    /// <summary>The name to offer for the saved page of the open document.</summary>
+    public string? SuggestedHtmlName =>
+        CurrentPath is string path && _source is not null
+            ? SavedPage.SuggestFileName(path, _draft?.Source ?? _source)
+            : null;
+
     /// <summary>
     /// Saves the open document as one HTML file (see SavedPage), with unsaved editor text as shown.
     /// </summary>

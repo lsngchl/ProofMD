@@ -63,7 +63,8 @@ text, unsaved edits included.
 **Save as HTML**, beside the document name, saves the open document as one HTML
 file. It needs neither ProofMD nor a connection: it holds the viewer itself, the
 fonts, your macros, and the documents, so a browser shows everything as ProofMD
-does, with folded proofs, references by number, and both themes.
+does, with folded proofs, references by number, and both themes. The name offered
+is that of the document; for a `main.md` it is the title, with hyphens for spaces.
 
 The file also holds the documents that the open one links to, directly or through
 one another, in its folder and the folders below. So saving the `main.md` of a book

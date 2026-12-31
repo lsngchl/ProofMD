@@ -593,6 +593,19 @@ static string WriteDocument(string root, string relativePath)
 
 static async Task TestSavedPages(string root)
 {
+    foreach ((string name, string source, string expected) in new[]
+    {
+        ("main.md", "# Shuffles and Fractal Harmonic Analysis\r\n\r\n# Later\r\n", "Shuffles-and-Fractal-Harmonic-Analysis.html"),
+        ("main.md", "intro\n\n#  셔플: 무엇인가?  #\n", "셔플-무엇인가.html"),
+        ("main.md", "# The $L^2$ theory\n", "main.html"),
+        ("main.md", "## Part\n", "main.html"),
+        ("04-convolution.md", "# Convolution\n", "04-convolution.html"),
+    })
+    {
+        string suggested = SavedPage.SuggestFileName(Path.Combine(root, name), source);
+        Assert(suggested == expected, $"The page of {name} should be offered as {expected}, not {suggested}.");
+    }
+
     string book = Path.Combine(root, "book");
     string main = WriteDocument(book, "main.md");
     string text = "[Part](parts/First%20Part.md#a) [again](PARTS/first%20part.md) [Out](../other.md) [Gone](gone.md)\n\n" +

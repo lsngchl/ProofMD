@@ -16,7 +16,7 @@ internal sealed record RelatedDocument(string Path, string Source, DocumentInput
 /// </summary>
 internal sealed class RelatedDocuments
 {
-    private const string MainName = "main.md";
+    internal const string MainName = "main.md";
 
     private RelatedDocuments(IReadOnlyList<RelatedDocument> documents) => Documents = documents;
 

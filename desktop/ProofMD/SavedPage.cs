@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Text.Unicode;
 
 namespace ProofMD;
@@ -17,7 +18,7 @@ internal sealed record SavedDocument(
 /// document inside, and with the documents it links to, directly or through each other, in its folder
 /// and the folders below. The page is <c>saved-page.html</c>, made by the web build.
 /// </summary>
-internal static class SavedPage
+internal static partial class SavedPage
 {
     private const string Placeholder = "PROOFMD_DOCUMENTS";
 
@@ -26,6 +27,29 @@ internal static class SavedPage
     {
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
     };
+
+    /// <summary>
+    /// The name offered for the page of a document: for <c>main.md</c>, whose name says nothing about the work,
+    /// its title with hyphens for spaces; otherwise, and when the title is not plain text, the document's name.
+    /// </summary>
+    public static string SuggestFileName(string path, string source)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        if (Path.GetFileName(path).Equals(RelatedDocuments.MainName, StringComparison.OrdinalIgnoreCase) &&
+            Title().Match(source) is { Success: true } match && match.Groups[1].Value.IndexOfAny([.. "$\\`*[]<"]) < 0)
+        {
+            string title = string.Concat(match.Groups[1].Value.Split(Path.GetInvalidFileNameChars()));
+            title = Spaces().Replace(title, "-").Trim('-', '.');
+            if (title.Length > 0) name = title;
+        }
+        return name + ".html";
+    }
+
+    [GeneratedRegex(@"^#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*\r?$", RegexOptions.Multiline)]
+    private static partial Regex Title();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
 
     public static async Task<string> CreateAsync(string template, string path, string source, string? macros)
     {

@@ -324,12 +324,12 @@ internal sealed class MainForm : Form
 
     private string? ChooseHtmlFile()
     {
-        if (_session.CurrentPath is not string path) return null;
+        if (_session.CurrentPath is not string path || _session.SuggestedHtmlName is not string name) return null;
         using var dialog = new SaveFileDialog
         {
             AddExtension = true,
             DefaultExt = "html",
-            FileName = Path.GetFileNameWithoutExtension(path) + ".html",
+            FileName = name,
             Filter = "HTML files (*.html)|*.html",
             InitialDirectory = Path.GetDirectoryName(path),
             OverwritePrompt = true,
