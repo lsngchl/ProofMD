@@ -134,8 +134,8 @@ this, so renumbering needs no work:
 - A faint dotted line marks a reference, and it turns into a link under the
   pointer. A click shows the statement in a bubble above the line, so that the place in
   the text is kept; a formula comes with the block around it. References in the
-  bubble work the same way, Backspace returns to the statement before, and Esc
-  or a click outside closes it.
+  bubble work the same way, Backspace returns to the statement before, and Esc,
+  a click outside or another click on the reference closes it.
 - **Go to** in the bubble leads to the statement. It opens every file and `steps`
   block around it, also a file not opened before, and marks the statement for a
   moment. Backspace returns.

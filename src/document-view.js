@@ -675,11 +675,18 @@ function handleReferenceKey(event) {
   followReference(event.target, event.target.getBoundingClientRect().top);
 }
 
-/** Shows the statement a reference names above it, or goes to an entry of a table of contents. */
+/**
+ * Shows the statement a reference names above it, or closes it when it is shown already, or goes to an
+ * entry of a table of contents.
+ */
 function followReference(reference, clientY) {
   const { referenceEntry, referenceFile } = reference.dataset;
   if (referenceEntry !== undefined) {
     goTo(ownTarget(referenceFile ?? null, `[data-contents-entry="${referenceEntry}"]`, reference), reference);
+    return;
+  }
+  if (reference === statementPopupAnchor()) {
+    closeStatementPopup({ returnFocus: true });
     return;
   }
   const target = readTarget(reference);
