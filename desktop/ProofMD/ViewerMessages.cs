@@ -26,6 +26,9 @@ internal readonly record struct DocumentHistoryEntry(string Path, DocumentPositi
 internal sealed record SelectionData(
     string? Text, bool Unsaved, List<SelectionLines>? Parts, List<string>? PartialFormulas = null);
 
+/// <summary>A reference by number, such as "Theorem 2.4", for the viewer to find in the document it opens.</summary>
+internal sealed record StatementReference(string? Kind, string? Number);
+
 internal readonly record struct SelectionLines(string? File, int StartLine, int EndLine);
 
 /// <summary>Any message the viewer page posts; each type uses a subset of the fields.</summary>
@@ -37,6 +40,7 @@ internal sealed class ViewerMessage
     public string? Href { get; init; }
     public string? SourceDocument { get; init; }
     public DocumentPosition? Position { get; init; }
+    public StatementReference? Reference { get; init; }
     public int? ContextId { get; init; }
     public string? Source { get; init; }
     public int? Revision { get; init; }

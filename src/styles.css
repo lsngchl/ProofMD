@@ -604,6 +604,111 @@ a:focus-visible {
   scroll-margin-top: 88px;
 }
 
+/* The statement a reference names, in a bubble as wide as the text (see statement-popup.js). */
+.statement-popup {
+  position: absolute;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  margin: 12px 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  outline: none;
+  background: var(--surface);
+  box-shadow: 0 14px 44px rgb(0 0 0 / 20%);
+}
+
+.statement-popup[hidden] {
+  display: none;
+}
+
+.statement-popup-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 5px 18px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 11px 11px 0 0;
+  background: var(--surface-muted);
+}
+
+.statement-popup-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statement-popup-go {
+  min-height: 30px;
+  padding: 5px 12px;
+  color: var(--accent-strong);
+  font-size: 0.8rem;
+}
+
+.statement-popup-go:hover {
+  background: var(--accent-soft);
+}
+
+.statement-popup-close {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--muted);
+  background: transparent;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.statement-popup-close:hover {
+  color: var(--ink);
+  background: var(--accent-soft);
+}
+
+/* The bubble's border takes the place of the block's own. */
+.statement-popup-body.markdown-body {
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 14px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.statement-popup-body.markdown-body > .statement {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.statement-popup-pointer {
+  position: absolute;
+  bottom: -7px;
+  left: clamp(14px, var(--pointer, 50%) - 6px, calc(100% - 26px));
+  width: 12px;
+  height: 12px;
+  border: solid var(--line-strong);
+  border-width: 0 1px 1px 0;
+  background: var(--surface);
+  transform: rotate(45deg);
+}
+
+.statement-popup.is-below .statement-popup-pointer {
+  top: -7px;
+  bottom: auto;
+  border-width: 1px 0 0 1px;
+  background: var(--surface-muted);
+}
+
 /* `\tableofcontents` */
 .markdown-body .contents {
   margin: 1.8em 0 2.4em;
@@ -1442,6 +1547,7 @@ noscript {
   .document-toolbar,
   .drop-overlay,
   .key-guide,
+  .statement-popup,
   .empty-state,
   .viewer-loading,
   .collapse-button,

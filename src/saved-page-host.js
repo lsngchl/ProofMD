@@ -3,16 +3,19 @@
  * them, and this module answers the viewer's messages from them, so that the page looks and behaves
  * like the document in ProofMD. The browser's Back button works like Backspace.
  */
-import { findSavedDocument } from "./saved-documents.js";
+import { findSavedDocument, relatedDocuments } from "./saved-documents.js";
 
 const { macros, documents } = JSON.parse(document.getElementById("savedDocuments").textContent);
 const listeners = [];
 let open = documents[0];
 let contextId = 0;
 
-function show(next, { fragment = null, restorePosition = null } = {}) {
+function show(next, { fragment = null, reference = null, restorePosition = null } = {}) {
   open = next;
-  const message = { type: "open-markdown", contextId: ++contextId, revision: 1, macros, ...next, fragment, restorePosition };
+  const message = {
+    type: "open-markdown", contextId: ++contextId, revision: 1, macros, ...next,
+    related: relatedDocuments(documents, next), fragment, reference, restorePosition,
+  };
   for (const listener of listeners) listener({ data: message });
 }
 
@@ -22,7 +25,7 @@ function showEntry(state) {
   show(entry, { restorePosition: state?.position ?? null });
 }
 
-function openLink({ href, sourceDocument, position }) {
+function openLink({ href, sourceDocument, position, reference = null }) {
   const target = findSavedDocument(documents, open.path, sourceDocument, href);
   if (!target) return;
   if (target.document !== open) {
@@ -30,7 +33,7 @@ function openLink({ href, sourceDocument, position }) {
     window.history.replaceState({ path: open.path, depth, position }, "");
     window.history.pushState({ path: target.document.path, depth: depth + 1 }, "");
   }
-  show(target.document, target);
+  show(target.document, { fragment: target.fragment, reference });
 }
 
 window.savedPageHost = {

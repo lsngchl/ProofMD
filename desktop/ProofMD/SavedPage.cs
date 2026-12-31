@@ -1,20 +1,23 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Text.Unicode;
 
 namespace ProofMD;
 
 /// <summary>A document as the viewer needs it in a saved page (see <c>saved-page-host.js</c>).</summary>
 internal sealed record SavedDocument(
-    string Path, string Name, string Source, Dictionary<string, string>? Links, object? Inputs);
+    string Path, string Name, string Source, Dictionary<string, string>? Links, object? Inputs)
+{
+    /// <summary>The paths of the documents in the page that belong to the same work (see RelatedDocuments).</summary>
+    public List<string>? Related { get; init; }
+}
 
 /// <summary>
 /// One HTML file that shows a document in any browser as ProofMD shows it: the viewer itself with the
 /// document inside, and with the documents it links to, directly or through each other, in its folder
 /// and the folders below. The page is <c>saved-page.html</c>, made by the web build.
 /// </summary>
-internal static partial class SavedPage
+internal static class SavedPage
 {
     private const string Placeholder = "PROOFMD_DOCUMENTS";
 
@@ -23,9 +26,6 @@ internal static partial class SavedPage
     {
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
     };
-
-    [GeneratedRegex(@"\]\([ \t]*<?([^<>()\s]+)|^[ ]{0,3}\[[^\]\r\n]+\]:[ \t]*<?([^<>\s]+)", RegexOptions.Multiline)]
-    private static partial Regex LinkTarget();
 
     public static async Task<string> CreateAsync(string template, string path, string source, string? macros)
     {
@@ -43,7 +43,9 @@ internal static partial class SavedPage
     internal static async Task<List<SavedDocument>> CollectAsync(string path, string source)
     {
         string folder = Path.GetDirectoryName(path)!;
+        string PathInPage(string file) => Path.GetRelativePath(folder, file).Replace(Path.DirectorySeparatorChar, '/');
         var documents = new List<SavedDocument>();
+        var works = new List<List<string>?>();
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { path };
         var pending = new Queue<(string Path, string? Source)>();
         pending.Enqueue((path, source));
@@ -64,17 +66,18 @@ internal static partial class SavedPage
             DocumentInputs? inputs = isYaml ? null : DocumentInputs.Load(next.Path, text);
             Dictionary<string, string>? links = isYaml ? DocumentReferences.Resolve(next.Path, text) : null;
             documents.Add(new SavedDocument(
-                Path.GetRelativePath(folder, next.Path).Replace(Path.DirectorySeparatorChar, '/'),
+                PathInPage(next.Path),
                 Path.GetFileName(next.Path),
                 text,
                 links,
                 inputs?.ToMessage()));
+            works.Add(RelatedDocuments.Load(next.Path, text)?.Documents.Select(document => PathInPage(document.Path)).ToList());
 
-            IEnumerable<string?> targets = LinksIn(next.Path, text).Concat(
+            IEnumerable<string?> targets = MarkdownPaths.LinksIn(next.Path, text).Concat(
                 links?.Values.Select(href => MarkdownPaths.ResolveLink(next.Path, href)) ?? []);
             foreach (InputFile file in inputs?.Files ?? [])
             {
-                if (inputs!.TryResolve(file.Id, out string filePath)) targets = targets.Concat(LinksIn(filePath, file.Source));
+                if (inputs!.TryResolve(file.Id, out string filePath)) targets = targets.Concat(MarkdownPaths.LinksIn(filePath, file.Source));
             }
             foreach (string? target in targets)
             {
@@ -84,10 +87,9 @@ internal static partial class SavedPage
                 }
             }
         }
-        return documents;
-    }
 
-    private static IEnumerable<string?> LinksIn(string path, string text) =>
-        LinkTarget().Matches(text).Select(match =>
-            MarkdownPaths.ResolveLink(path, match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value));
+        // Only what the page holds anyway: saving a chapter must not give away the rest of the work.
+        HashSet<string> inPage = [.. documents.Select(document => document.Path)];
+        return [.. documents.Zip(works, (document, work) => document with { Related = work?.Where(inPage.Contains).ToList() })];
+    }
 }

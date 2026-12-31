@@ -16,8 +16,8 @@ everything locally and reloads a document as soon as the file changes on disk.
   for links like `[Limits](#limits)`; Backspace returns to where the link was
 - Typed statement blocks written as Pandoc fenced divs, such as
   `::: theorem` ... `:::`, shown like a paper's theorem environments (see below)
-- References by number, such as "Theorem 2.4" or "(2.6.2)", lead to the statement
-  or formula they name, without anything written for it (see below)
+- References by number, such as "Theorem 2.4" or "(2.6.2)", show the statement
+  or formula they name in a bubble, without anything written for it (see below)
 - Relative links to other Markdown files open in the same window, and
   Backspace returns to the previous document at the same reading position
 - `\input{file.md}` brings another Markdown file into the document, in place or
@@ -121,23 +121,33 @@ A Pandoc fenced div gives a passage a type:
 
 ## References by number
 
-A number that names something in the open document is a link to it. Nothing is
-written in the source for this, so renumbering needs no work:
+A number that names a statement is a link to it. Nothing is written in the source for
+this, so renumbering needs no work:
 
-| In the text | Leads to |
+| In the text | Names |
 |---|---|
 | `Proposition 2.4.3`, `Thm. 2.4`, `정리 2.4` | the statement block whose label starts with that word and number, such as `**Theorem 2.4 (many sets).**` |
 | `(2.6.2)`, `equation (2.6.2)` | the formula with `\tag{2.6.2}` |
 | `(2.7)`, `(5.1, 5.4)` | the block whose label starts with the number, such as `**2.7. Title.**` |
 
 - A faint dotted line marks a reference, and it turns into a link under the
-  pointer. A click opens every file and `steps` block around the target, also a
-  file not opened before, and marks the target for a moment. Backspace returns.
+  pointer. A click shows the statement in a bubble above the line, so that the place in
+  the text is kept; a formula comes with the block around it. References in the
+  bubble work the same way, Backspace returns to the statement before, and Esc
+  or a click outside closes it.
+- **Go to** in the bubble leads to the statement. It opens every file and `steps`
+  block around it, also a file not opened before, and marks the statement for a
+  moment. Backspace returns.
+- References also reach the other documents of the same work: `main.md` and the
+  Markdown documents of its folder that it links to, with the files they bring in.
+  This holds for numbers with a dot, such as `Theorem 2.4`, that name nothing in the open
+  document and only one statement in the others. A document that no `main.md` in
+  its folder links to is read by itself.
 - Only what is written as a reference is a link. A number in a sentence, as in "the
   value is 2.7" or "by 2.7", stays text, because it may be a value.
 - Each number of a list or range is a link of its own: `Theorems 2.4 and 2.5`,
   `Theorem 2.4–2.6`, `(5.1, 5.4)`. After a word in the singular, only the first is.
-- Labels are the bold text at the start of statement blocks, in the document and
+- Labels are the bold text at the start of statement blocks, in a document and
   all files it brings in. An item of a list that starts with a label, such as
   `- **2.7.** Title`, stands in when no block has that label.
 - A label used twice leads to the one in the same file. If that does not decide,

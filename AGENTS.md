@@ -31,7 +31,11 @@ Host (`desktop/ProofMD/`):
 - `DocumentInputs.cs` reads the files a Markdown document brings in with `\input`,
   recursively, and sends them with it as `inputs`. It follows every `\input{...}`
   in the text and resolves the paths; the viewer decides which are shown.
-- `DocumentWatcher.cs` reports changes to the document and those files, missing
+- `RelatedDocuments.cs` reads the other documents of the work a document belongs to: `main.md` and
+  the Markdown documents of its folder that it links to. They are sent as `related`; when
+  only they change, `related-documents-changed` updates them without rendering, so that a
+  selection survives.
+- `DocumentWatcher.cs` reports changes to the document and all those files, missing
   ones included. `DocumentFile.cs` reads documents and saves edited text.
 - `SelectionFile.cs` keeps the reader's selection in `UserProfile.SelectionPath`. The
   viewer (`selection.js`) sends file ids and source lines, the session turns them into
@@ -56,8 +60,10 @@ Viewer (`src/`):
 - References by number: `references.js` finds them in text, parses labels, and
   chooses targets; `reference-plugin.js` marks targets (`data-label`) and references
   (`.reference`, never an `<a>`, so that dragging selects text) in the tokens, and
-  connects the labels of all files before any of them is shown; `document-view.js`
-  opens the files on the way and jumps. They change no text, because `selection.js`
+  connects the labels of all files before any of them is shown; `work.js` looks a
+  reference up in its own document and then in the related ones; `statement-popup.js` shows
+  the statement over the text; and `document-view.js` renders it, opens the files on the
+  way, and jumps. They change no text, because `selection.js`
   must read the same with and without them.
 - `contents-plugin.js` renders `\tableofcontents`. It marks headings and items with
   `data-contents-entry` and lists them in each file's outline, next to the labels;
@@ -65,7 +71,7 @@ Viewer (`src/`):
   as it follows a reference.
 - Pure logic lives in modules without DOM access (`links.js`, `position.js`,
   `editor-text.js`, `scroll-sync.js`, `macros.js`, `inputs.js`, `saved-documents.js`,
-  `references.js`, `yaml-layout.js`, the plugins) and is covered by
+  `references.js`, `work.js`, `yaml-layout.js`, the plugins) and is covered by
   `test/*.test.js`.
 - The user's macro file (`UserProfile.MacrosPath`) travels with every document
   as `macros`; `renderer.compileMacros` turns it into KaTeX macros, and each

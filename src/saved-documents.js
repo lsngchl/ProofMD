@@ -37,3 +37,11 @@ export function findSavedDocument(documents, openPath, sourceDocument, href) {
   const document = path && documents.find((candidate) => candidate.path.toLowerCase() === path.toLowerCase());
   return document ? { document, fragment } : null;
 }
+
+/** The other documents of the work of `document` that the page holds, as the app sends them (see work.js). */
+export function relatedDocuments(documents, document) {
+  return (document.related ?? [])
+    .map((path) => documents.find((candidate) => candidate.path === path))
+    .filter(Boolean)
+    .map(({ name, source, inputs }) => ({ name, source, inputs }));
+}

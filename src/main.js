@@ -6,6 +6,7 @@ import {
   reloadDocument,
   returnFromJump,
   showEmptyState,
+  updateRelatedDocuments,
 } from "./document-view.js";
 import {
   editorClosedByHost,
@@ -17,6 +18,7 @@ import {
   saveEditor,
   toggleEditor,
 } from "./editor-view.js";
+import { closeStatementPopup, returnFromStatementPopup } from "./statement-popup.js";
 import { announce, elements, host, post, waitForPaint } from "./ui.js";
 
 const THEME_STORAGE_KEY = "proofmd-theme";
@@ -71,10 +73,12 @@ function handleKey(event) {
   if (event.key === "Escape" && !elements.keyGuidePanel.hidden) {
     event.preventDefault();
     setKeyGuideOpen(false);
+  } else if (event.key === "Escape" && closeStatementPopup({ returnFocus: true })) {
+    event.preventDefault();
   } else if (plain && (event.key === "Backspace" || event.key === ",") &&
       elements.keyGuidePanel.hidden && !isEditable(event.target)) {
     event.preventDefault();
-    if (!returnFromJump()) post("go-back");
+    if (!returnFromStatementPopup() && !returnFromJump()) post("go-back");
   }
 }
 
@@ -166,6 +170,9 @@ host.addEventListener("message", async ({ data: message }) => {
     case "reload-markdown":
       reloadDocument(message);
       editorDocumentReloaded(message);
+      break;
+    case "related-documents-changed":
+      updateRelatedDocuments(message);
       break;
     case "document-saved":
       editorDocumentSaved(message);

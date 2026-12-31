@@ -15,3 +15,21 @@ export function chooseAnchor(candidates, sourceLine) {
   }
   return closest;
 }
+
+const POPUP_GAP = 14;
+const POPUP_SHARE = 0.5;
+const POPUP_MINIMUM = 160;
+const POPUP_ENOUGH = 260;
+
+/**
+ * Where to show a bubble of the natural height `height` for the line `target`, between the edges `top`
+ * and `bottom` of the visible area: above the line, over text that has been read, unless the room there
+ * is short and there is more below. It takes at most half of the area and scrolls beyond that.
+ */
+export function placePopup({ target, height, top, bottom }) {
+  const above = target.top - top - POPUP_GAP;
+  const below = bottom - target.bottom - POPUP_GAP;
+  const wanted = Math.min(height, (bottom - top) * POPUP_SHARE);
+  const isAbove = above >= Math.min(wanted, POPUP_ENOUGH) || above >= below;
+  return { isAbove, maxHeight: Math.max(POPUP_MINIMUM, Math.min(wanted, isAbove ? above : below)) };
+}

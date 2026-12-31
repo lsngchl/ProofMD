@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findSavedDocument } from "../src/saved-documents.js";
+import { findSavedDocument, relatedDocuments } from "../src/saved-documents.js";
 
 const documents = ["main.md", "parts/First Part.md", "parts/topic.yaml", "contents/related.md", "other.md"].map((path) => ({ path }));
 const find = (openPath, sourceDocument, href) => {
@@ -23,4 +23,14 @@ test("finds nothing for documents that are not in the page", () => {
   assert.equal(find("main.md", null, "gone.md"), null);
   assert.equal(find("main.md", null, "../other.md"), null);
   assert.equal(find("main.md", null, "%E0%A4.md"), null);
+});
+
+test("gives the documents of a work that the page holds", () => {
+  const inputs = { id: "b.md" };
+  const page = [
+    { path: "a.md", name: "a.md", source: "A", related: ["b.md", "gone.md"] },
+    { path: "b.md", name: "b.md", source: "B", inputs, related: ["a.md"] },
+  ];
+  assert.deepEqual(relatedDocuments(page, page[0]), [{ name: "b.md", source: "B", inputs }]);
+  assert.deepEqual(relatedDocuments(page, { path: "c.md" }), []);
 });

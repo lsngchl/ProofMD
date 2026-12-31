@@ -1,7 +1,17 @@
+using System.Text.RegularExpressions;
+
 namespace ProofMD;
 
-internal static class MarkdownPaths
+internal static partial class MarkdownPaths
 {
+    [GeneratedRegex(@"\]\([ \t]*<?([^<>()\s]+)|^[ ]{0,3}\[[^\]\r\n]+\]:[ \t]*<?([^<>\s]+)", RegexOptions.Multiline)]
+    private static partial Regex LinkTarget();
+
+    /// <summary>The documents the links in <paramref name="text"/> lead to, wherever they stand; null for other links.</summary>
+    public static IEnumerable<string?> LinksIn(string path, string text) =>
+        LinkTarget().Matches(text).Select(match =>
+            ResolveLink(path, match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value));
+
     public static bool IsMarkdown(string path)
     {
         string extension = Path.GetExtension(path);

@@ -1,6 +1,6 @@
 import { findInput } from "./inputs.js";
 import {
-  createReferenceResolver, findReferences, FORMULA, formulaName, formulaTags, labelNames, NAMED, parseLabel,
+  createReferenceFinder, findReferences, FORMULA, formulaName, formulaTags, labelNames, NAMED, parseLabel,
 } from "./references.js";
 
 const FORMULAS = new Set(["proofmd_math_inline", "proofmd_math_display_inline", "proofmd_math_block"]);
@@ -13,7 +13,8 @@ const INVISIBLE = new Set(["strong_open", "strong_close", "em_open", "em_close",
  * Every statement block, list item and formula with a label gets `data-label`, a number that
  * is the same each time the same text is rendered. With `env.outline`, the labels and the files
  * brought in are listed there. With `env.findReference`, references with a target are
- * wrapped in elements that name the target's file and `data-label`.
+ * wrapped in elements that name the target's file and `data-label`, or for a statement of
+ * another document (see work.js) that document and the reference itself.
  */
 export function referencePlugin(markdown) {
   markdown.core.ruler.push("proofmd_references", (state) => {
@@ -146,8 +147,15 @@ function splitText(state, token, links) {
     open.attrSet("class", "reference");
     open.attrSet("role", "link");
     open.attrSet("tabindex", "0");
-    if (target.file !== null) open.attrSet("data-reference-file", target.file);
-    open.attrSet("data-reference-label", target.id);
+    if (target.document) {
+      // The other document may change while this one is shown, so its labels are looked up again.
+      open.attrSet("data-reference-document", target.document);
+      if (target.kind) open.attrSet("data-reference-kind", target.kind);
+      open.attrSet("data-reference-number", target.number);
+    } else {
+      if (target.file !== null) open.attrSet("data-reference-file", target.file);
+      open.attrSet("data-reference-label", target.id);
+    }
     parts.push(open);
     text(start, end);
     parts.push(new state.Token("proofmd_reference_close", "span", -1));
@@ -161,8 +169,9 @@ function splitText(state, token, links) {
  * Connects the references of a document with the labels in all of its files.
  *
  * `source` is the document's text and `inputs` its files (see inputs.js); `readOutline(text, file)`
- * gives the `{ labels, inputs }` of a file's text. Returns `finder(file)`, the `findReference` for rendering
- * a file, and `route(file)`: which of the files brought in to open, one inside the other,
+ * gives the `{ labels, inputs }` of a file's text. Returns the `labels` of all files; `find(reference, file)`,
+ * the labels a reference written in a file may name; `finder(file)`, the `findReference` for rendering
+ * a file; and `route(file)`: which of the files brought in to open, one inside the other,
  * to reach a file, by their position in the file around them.
  */
 export function connectReferences(source, inputs, readOutline) {
@@ -181,11 +190,13 @@ export function connectReferences(source, inputs, readOutline) {
     });
   }
 
-  const resolve = createReferenceResolver(labels);
+  const find = createReferenceFinder(labels);
   return {
+    labels,
+    find,
     finder: (file) => (reference) => {
-      const target = resolve(reference, file);
-      return target && { file: target.file, id: target.id, isHere: target.file === file };
+      const [target, other] = find(reference, file);
+      return target && !other ? { file: target.file, id: target.id, isHere: target.file === file } : null;
     },
     route: (file) => routes.get(file) ?? null,
   };

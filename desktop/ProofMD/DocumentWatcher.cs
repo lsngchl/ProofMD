@@ -1,17 +1,17 @@
 namespace ProofMD;
 
 /// <summary>
-/// Reports changes to the open document and the files it brings in, including files that do
-/// not exist yet. Events arrive on thread-pool threads.
+/// Reports changes to the open document, the files it brings in, and the other documents of its
+/// work, including files that do not exist yet. Events arrive on thread-pool threads.
 /// </summary>
 internal sealed class DocumentWatcher : IDisposable
 {
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly string[] _paths;
 
-    public DocumentWatcher(string documentPath, IEnumerable<string>? inputPaths)
+    public DocumentWatcher(string documentPath, IEnumerable<string>? otherPaths)
     {
-        _paths = [documentPath, .. inputPaths ?? []];
+        _paths = [documentPath, .. otherPaths ?? []];
 
         // One watcher for each folder. A folder that does not exist is seen appearing, with
         // what is in it, from the nearest one that does.

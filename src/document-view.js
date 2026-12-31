@@ -3,9 +3,12 @@ import { activeInputIndex, createInputIndex, findInput } from "./inputs.js";
 import { isYamlName, linkKind } from "./links.js";
 import { adjustMathTagLayout } from "./math-layout.js";
 import { chooseAnchor } from "./position.js";
-import { connectReferences } from "./reference-plugin.js";
 import { readSelection } from "./selection.js";
+import {
+  closeStatementPopup, initStatementPopup, isInStatementPopup, showStatementPopup, statementPopupAnchor,
+} from "./statement-popup.js";
 import { announce, elements, host, post, waitForPaint } from "./ui.js";
+import { createWork } from "./work.js";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const SOURCE_BLOCK_SELECTOR = "[data-source-start-line][data-source-end-line]";
@@ -24,14 +27,18 @@ let contextId = null;
 let current = null;
 let draft = null;
 let shownSource = null;
+// The renderer once it is loaded, for statements shown on demand.
+let loadedRenderer = null;
 let compiledMacros = null;
 let inputs = createInputIndex(null);
-// Links references by number to their targets in the open document and its files.
-let references = null;
-// The outlines of the files brought in, by file id, read again only when a file's text changes.
+// The open document with the others of its work, where references by number find their targets.
+let work = null;
+// The outlines of files, by a key that tells them apart, read again only when a file's text changes.
 let outlines = new Map();
 // Files and steps blocks the reader opened, kept open when the document is rendered again.
 let expandedKeys = new Set();
+// What was open in documents the reader left through a link, with the position the host gives back.
+let leftDocuments = [];
 // Files and steps blocks opened only for printing, closed again afterwards.
 let openedForPrint = [];
 // Fills in a file's content when it is first opened, by the file's <details> element.
@@ -53,18 +60,22 @@ function loadYamlView() {
 // Rendering --------------------------------------------------------------------------
 
 /**
- * Shows a document the host opened, at the anchor `fragment` when the link that opened it
- * named one, else optionally at a remembered reading position.
+ * Shows a document the host opened, at the anchor `fragment` or the statement `reference` when the
+ * link that opened it named one, else optionally at a remembered reading position.
  */
-export function openDocument({ source, name, contextId: nextContextId, revision, macros, links, restorePosition, fragment, inputs: payload }) {
+export function openDocument({
+  source, name, contextId: nextContextId, revision, macros, links, restorePosition, fragment, reference, inputs: payload, related,
+}) {
   if (typeof source !== "string") return;
   contextId = Number.isInteger(nextContextId) ? nextContextId : null;
-  current = { source, name, payload, revision, macros, links };
+  current = { source, name, payload, related, revision, macros, links };
   draft = null;
   jumpOrigins = [];
   pendingOpen = {
     restorePosition: restorePosition ?? null,
+    expanded: restorePosition ? takeExpanded(name, restorePosition) : null,
     fragment: typeof fragment === "string" && fragment ? fragment : null,
+    reference: typeof reference?.number === "string" ? { kind: reference.kind ?? null, number: reference.number } : null,
   };
   render(source, name, payload, { reload: false, ...pendingOpen });
 }
@@ -73,9 +84,9 @@ export function openDocument({ source, name, contextId: nextContextId, revision,
  * Re-renders the open document after it or a file it brings in changed on disk, keeping what
  * is open and the position. Unsaved editor text stays on screen, with the new files in it.
  */
-export function reloadDocument({ source, name, revision, macros, links, inputs: payload }) {
+export function reloadDocument({ source, name, revision, macros, links, inputs: payload, related }) {
   if (typeof source !== "string" || !current) return;
-  current = { source, name, payload, revision, macros, links };
+  current = { source, name, payload, related, revision, macros, links };
   const shown = draft ?? source;
   // A reload that overtakes an unfinished open replaces it, keeping where it was going.
   if (pendingOpen) {
@@ -83,6 +94,16 @@ export function reloadDocument({ source, name, revision, macros, links, inputs: 
   } else {
     render(shown, name, payload, { reload: true, restorePosition: currentDocumentPosition() });
   }
+}
+
+/**
+ * Takes over other documents of the work that changed on disk. What is on screen stays, and with it any
+ * selection; its references find their statements in the new texts.
+ */
+export function updateRelatedDocuments({ contextId: changedContextId, related }) {
+  if (!current || changedContextId !== contextId) return;
+  current = { ...current, related };
+  if (work && loadedRenderer && shownSource !== null) work = createShownWork(loadedRenderer, shownSource);
 }
 
 /** The open document as the host last sent it, or null when none is open. */
@@ -114,7 +135,7 @@ export function showDraft(text) {
   });
 }
 
-async function render(source, name, payload, { reload, restorePosition, fragment = null }) {
+async function render(source, name, payload, { reload, restorePosition, fragment = null, reference = null, expanded = null }) {
   const generation = ++renderGeneration;
   shownSource = source;
   if (!reload) {
@@ -127,7 +148,7 @@ async function render(source, name, payload, { reload, restorePosition, fragment
     renderer = await loadRenderer();
     const yamlView = isYamlName(name) ? await loadYamlView() : null;
     if (generation !== renderGeneration) return;
-    renderInto(source, typeof name === "string" ? name : "Untitled.md", renderer, yamlView, payload, reload);
+    renderInto(source, typeof name === "string" ? name : "Untitled.md", renderer, yamlView, payload, reload, expanded);
   } catch (error) {
     if (generation !== renderGeneration) return;
     pendingOpen = null;
@@ -146,7 +167,8 @@ async function render(source, name, payload, { reload, restorePosition, fragment
 
   pendingOpen = null;
   setLoading(false);
-  if (fragment) showEntryAnchor(renderer, fragment);
+  if (reference) showEntryReference(reference);
+  else if (fragment) showEntryAnchor(renderer, fragment);
   else if (restorePosition) restoreDocumentPosition(restorePosition);
 }
 
@@ -163,6 +185,14 @@ function showEntryAnchor(renderer, id) {
   target.scrollIntoView({ block: "start" });
 }
 
+/** Goes to the statement that a reference in another document of the work names. */
+function showEntryReference(reference) {
+  const target = work?.find(null, reference);
+  const element = target ? targetElement(target) : null;
+  if (element) arriveAt(element);
+  else announce("This reference's target is not in the document.");
+}
+
 /** The user's macros compiled for KaTeX, compiled again only when their text changes. */
 function documentMacros({ compileMacros }) {
   const preamble = typeof current?.macros === "string" ? current.macros : "";
@@ -171,16 +201,18 @@ function documentMacros({ compileMacros }) {
 }
 
 /** Renders Markdown, or with `yamlView` lays out YAML; either way links and math get the same treatment. */
-function renderInto(source, name, renderer, yamlView, payload, reload) {
+function renderInto(source, name, renderer, yamlView, payload, reload, expanded) {
   const macros = documentMacros(renderer);
   const renderMarkdown = (text, options) => renderer.renderMarkdown(text, { ...options, macros });
   if (!reload) {
-    expandedKeys = new Set();
+    expandedKeys = new Set(expanded);
     outlines = new Map();
   }
   inputs = createInputIndex(payload);
-  references = null;
+  work = null;
+  loadedRenderer = renderer;
   activeInput = null;
+  closeStatementPopup();
   setEmptyStateVisible(false);
   elements.preview.classList.toggle("yaml-document", Boolean(yamlView));
   if (yamlView) {
@@ -192,11 +224,11 @@ function renderInto(source, name, renderer, yamlView, payload, reload) {
     });
     entryAnchorScope = null;
   } else {
-    references = connectReferences(source, inputs, (text, file) => readFileOutline(renderer, text, file));
+    work = createShownWork(renderer, source);
     entryAnchorScope = { documentId: null, instanceId: ++renderInstance };
     elements.preview.innerHTML = renderMarkdown(source, {
       ...entryAnchorScope,
-      findReference: references.finder(inputs.rootId),
+      findReference: work.finder(null, inputs.rootId),
       contents: fileContents(renderer, inputs.rootId, source),
     });
   }
@@ -216,6 +248,10 @@ function renderInto(source, name, renderer, yamlView, payload, reload) {
     window.scrollTo({ top: 0, behavior: "auto" });
   }
   scheduleCollapseControl();
+}
+
+function createShownWork(renderer, source) {
+  return createWork({ source, inputs }, current?.related, (text, key) => readFileOutline(renderer, text, key));
 }
 
 function readFileOutline(renderer, text, file) {
@@ -325,7 +361,7 @@ function bringIn(element, { fileId, ancestry, key, renderFile }) {
     content.innerHTML = renderFile(file, {
       documentId: file.id,
       instanceId: ++renderInstance,
-      findReference: references?.finder(file.id),
+      findReference: work?.finder(null, file.id),
     });
     enhance(content, { fileId: file.id, ancestry: [...ancestry, file.id], keyPrefix: key, renderFile });
   };
@@ -508,9 +544,11 @@ export function showEmptyState() {
   draft = null;
   shownSource = null;
   inputs = createInputIndex(null);
-  references = null;
+  work = null;
+  closeStatementPopup();
   outlines = new Map();
   expandedKeys = new Set();
+  leftDocuments = [];
   activeInput = null;
   elements.collapseButton.hidden = true;
   elements.preview.replaceChildren();
@@ -541,7 +579,7 @@ function showRenderError(error) {
  */
 function handleLinkClick(event) {
   const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-  if (!link || !elements.preview.contains(link) || event.defaultPrevented) return;
+  if (!link || !(elements.preview.contains(link) || isInStatementPopup(link)) || event.defaultPrevented) return;
 
   const href = link.getAttribute("href");
   const kind = linkKind(href);
@@ -569,14 +607,27 @@ function handleLinkClick(event) {
   if (kind === "external") {
     post("open-external-link", { href });
   } else if (kind === "document" && primary) {
-    post("open-markdown-link", {
-      href,
-      sourceDocument: link.dataset.sourceDocument ?? null,
-      position: currentDocumentPosition(),
-    });
+    leaveThroughLink({ href, sourceDocument: link.dataset.sourceDocument ?? null });
   } else if (kind === "other" && primary) {
     announce("ProofMD cannot open this kind of link.");
   }
+}
+
+/** Asks the host to open the document of a link, and keeps what is open here for the way back. */
+function leaveThroughLink(link) {
+  const position = currentDocumentPosition();
+  leftDocuments.push({ name: current?.name, position, expanded: [...expandedKeys] });
+  post("open-markdown-link", { ...link, position });
+}
+
+/** What was open in the document `name` when the reader left it at `position`, or null when that is not known. */
+function takeExpanded(name, position) {
+  const index = leftDocuments.findLastIndex((left) =>
+    left.name === name && left.position.sourceLine === position.sourceLine && left.position.scrollY === position.scrollY);
+  if (index < 0) return null;
+  const { expanded } = leftDocuments[index];
+  leftDocuments = leftDocuments.slice(0, index);
+  return expanded;
 }
 
 /** Runs `jump`, which moves to a target in the open document, so that the reader can return to `link`. */
@@ -615,32 +666,110 @@ function handleReferenceClick(event) {
   if (event.shiftKey || (event.detail > 0 && moved > DRAG_DISTANCE)) return;
   // A reference in a title that folds must not fold it.
   event.preventDefault();
-  followReference(reference);
+  followReference(reference, event.clientY);
 }
 
 function handleReferenceKey(event) {
   if (event.key !== "Enter" || !(event.target instanceof Element) || !event.target.matches(REFERENCE_SELECTOR)) return;
   event.preventDefault();
-  followReference(event.target);
+  followReference(event.target, event.target.getBoundingClientRect().top);
 }
 
-function followReference(reference) {
-  const { referenceFile, referenceLabel, referenceEntry } = reference.dataset;
-  const container = fileContent(referenceFile ?? null, reference);
-  const selector = referenceEntry === undefined
-    ? `[data-label="${referenceLabel}"]`
-    : `[data-contents-entry="${referenceEntry}"]`;
-  const [target] = container ? ownElements(container, selector) : [];
-  if (!target) {
+/** Shows the statement a reference names above it, or goes to an entry of a table of contents. */
+function followReference(reference, clientY) {
+  const { referenceEntry, referenceFile } = reference.dataset;
+  if (referenceEntry !== undefined) {
+    goTo(ownTarget(referenceFile ?? null, `[data-contents-entry="${referenceEntry}"]`, reference), reference);
+    return;
+  }
+  const target = readTarget(reference);
+  const content = target && renderStatement(target);
+  if (!content) {
     announce("This reference's target is not in the document.");
     return;
   }
-  jumpFrom(reference, () => {
-    revealElement(target);
-    // A formula is read with the text around it.
-    target.scrollIntoView({ block: target.matches(".math-display") ? "center" : "start" });
-    markArrival(target);
+  showStatementPopup(reference, {
+    clientY,
+    title: target.document ?? (target.file === inputs.rootId ? current.name : target.file),
+    content,
+    onGo: () => goToStatement(target, reference, statementOrigin(reference)),
   });
+}
+
+/** The target `{ document, file, id }` that a rendered reference names. */
+function readTarget({ dataset }) {
+  const { referenceDocument, referenceKind, referenceNumber, referenceFile, referenceLabel } = dataset;
+  return referenceDocument === undefined
+    ? { document: null, file: referenceFile ?? null, id: referenceLabel }
+    : work?.find(referenceDocument, { kind: referenceKind ?? null, number: referenceNumber }) ?? null;
+}
+
+/** The reference in the text from which the reader leaves, also when `reference` is in the bubble. */
+const statementOrigin = (reference) => (isInStatementPopup(reference) ? statementPopupAnchor() : reference);
+
+function goToStatement(target, reference, origin) {
+  if (target.document === null) {
+    goTo(targetElement(target, origin), origin);
+    return;
+  }
+  const { referenceKind, referenceNumber } = reference.dataset;
+  leaveThroughLink({
+    href: encodeURIComponent(target.document),
+    sourceDocument: null,
+    reference: { kind: referenceKind ?? null, number: referenceNumber },
+  });
+}
+
+/**
+ * The block of the target, rendered from its file, or null when it is not there. A formula is shown
+ * with the block around it. Links that would need the block's own document are left as text.
+ */
+function renderStatement({ document: documentName, file, id }) {
+  const text = work?.textOf(documentName, file);
+  if (typeof text !== "string" || !loadedRenderer) return null;
+  const rendered = document.createElement("template");
+  rendered.innerHTML = loadedRenderer.renderMarkdown(text, {
+    documentId: `statement ${documentName ?? ""} ${file ?? ""}`,
+    instanceId: ++renderInstance,
+    macros: documentMacros(loadedRenderer),
+    findReference: work.finder(documentName, file),
+  });
+  const label = rendered.content.querySelector(`[data-label="${id}"]`);
+  const block = label?.matches(".statement, li") ? label : label?.closest(".statement, li, p") ?? label;
+  if (!block) return null;
+
+  for (const link of block.querySelectorAll("a[href]")) {
+    if (linkKind(link.getAttribute("href")) === "external") appendExternalLinkIcon(link);
+    else link.removeAttribute("href");
+  }
+  for (const element of block.querySelectorAll(".footnote-ref, .input-file")) element.remove();
+  if (block.matches("details")) block.open = true;
+  if (!block.matches("li")) return block;
+  const list = document.createElement("ul");
+  list.append(block);
+  return list;
+}
+
+/** The element of a target in the open document, brought in if it is not there yet. */
+function targetElement({ file, id }, from = null) {
+  return ownTarget(file, `[data-label="${id}"]`, from);
+}
+
+function ownTarget(file, selector, from) {
+  const container = fileContent(file, from);
+  return (container && ownElements(container, selector)[0]) ?? null;
+}
+
+function goTo(target, from) {
+  if (target) jumpFrom(from, () => arriveAt(target));
+  else announce("This reference's target is not in the document.");
+}
+
+function arriveAt(target) {
+  revealElement(target);
+  // A formula is read with the text around it.
+  target.scrollIntoView({ block: target.matches(".math-display") ? "center" : "start" });
+  markArrival(target);
 }
 
 /** The elements matching `selector` in a file's content, without those of files it brings in. */
@@ -650,12 +779,12 @@ function ownElements(container, selector) {
 }
 
 /**
- * The content of the file `file` in the document: the one around `from`, else one the reader
+ * The content of the file `file` in the document: the one around `from`, if given, else one the reader
  * can see, else one already filled in, else the first place that brings the file in.
  */
 function fileContent(file, from) {
   if (file === inputs.rootId) return elements.preview;
-  for (let content = from.closest(".input-content"); content; content = content.parentElement.closest(".input-content")) {
+  for (let content = from?.closest(".input-content"); content; content = content.parentElement.closest(".input-content")) {
     if (content.dataset.inputFile === file) return content;
   }
   const filled = [...elements.preview.querySelectorAll(".input-content")]
@@ -663,7 +792,7 @@ function fileContent(file, from) {
   if (filled.length) return filled.find((content) => content.getClientRects().length) ?? filled[0];
 
   let container = elements.preview;
-  for (const position of references?.route(file) ?? []) {
+  for (const position of work?.route(file) ?? []) {
     const frame = ownElements(container, ".input-file")[position];
     if (!frame) return null;
     inputLoaders.get(frame)?.();
@@ -684,11 +813,21 @@ function markArrival(target) {
 export function initDocumentView() {
   elements.preview.addEventListener("click", handleLinkClick);
   elements.preview.addEventListener("auxclick", handleLinkClick);
-  elements.preview.addEventListener("mousedown", (event) => {
+  const rememberPress = (event) => {
     pressedAt = { x: event.clientX, y: event.clientY };
-  });
+  };
+  elements.preview.addEventListener("mousedown", rememberPress);
   elements.preview.addEventListener("click", handleReferenceClick);
   elements.preview.addEventListener("keydown", handleReferenceKey);
+  initStatementPopup({
+    onMouseDown: rememberPress,
+    onClick: (event) => {
+      handleLinkClick(event);
+      handleReferenceClick(event);
+    },
+    onKeyDown: handleReferenceKey,
+    onContentShown: adjustMathTagLayout,
+  });
   document.addEventListener("selectionchange", scheduleSelectionPost);
   elements.collapseButton.addEventListener("click", collapseActiveInput);
   window.addEventListener("scroll", scheduleCollapseControl, { passive: true });

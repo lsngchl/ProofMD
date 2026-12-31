@@ -216,7 +216,8 @@ internal sealed class MainForm : Form
                 }
                 break;
             case "open-markdown-link":
-                await _session.OpenLinkAsync(message.Href, message.SourceDocument, message.ValidPosition);
+                await _session.OpenLinkAsync(
+                    message.Href, message.SourceDocument, message.ValidPosition, message.Reference);
                 break;
             case "open-external-link":
                 if (message.Href is not null) OpenExternally(message.Href);
@@ -353,7 +354,8 @@ internal sealed class MainForm : Form
         _watcher = null;
         if (_session.CurrentPath is null) return;
 
-        _watcher = new DocumentWatcher(_session.CurrentPath, _session.Inputs?.Paths);
+        _watcher = new DocumentWatcher(
+            _session.CurrentPath, (_session.Inputs?.Paths ?? []).Concat(_session.Related?.Paths ?? []));
         _watcher.ContentChanged += () => RestartOnUiThread(_reloadTimer);
     }
 

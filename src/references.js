@@ -162,9 +162,9 @@ export function formulaTags(source) {
  * `labels` lists `{ file, id, names, secondary }`: the names a target answers to, as made by
  * `labelNames` and `formulaName`, and whether it only stands in for a statement block that
  * is not there, as an item of a list does. The result maps a reference written in `file` to
- * its target, or to null when there is none or more than one.
+ * the labels it may name: none, its target, or several when nothing decides between them.
  */
-export function createReferenceResolver(labels) {
+export function createReferenceFinder(labels) {
   const targets = new Map();
   for (const label of labels) {
     for (const name of label.names) {
@@ -183,7 +183,7 @@ export function createReferenceResolver(labels) {
     if (found.some((label) => !label.secondary)) found = found.filter((label) => !label.secondary);
     const near = found.filter((label) => label.file === file);
     if (near.length) found = near;
-    return found.length === 1 ? found[0] : null;
+    return found;
   };
 }
 

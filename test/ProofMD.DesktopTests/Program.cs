@@ -13,6 +13,7 @@ var tests = new (string Name, Func<string, Task> Run)[]
     ("session opening", TestSessionOpening),
     ("session navigation and history", TestSessionNavigation),
     ("session reload", TestSessionReload),
+    ("documents of one work", TestRelatedDocuments),
     ("session editing", TestSessionEditing),
     ("session macros", TestSessionMacros),
     ("session selection", TestSessionSelection),
@@ -303,6 +304,58 @@ static async Task TestSessionReload(string root)
     Assert(probe.Messages.Count == 0 && probe.Errors.Count == 0, "A deleted document should keep showing its last version.");
 }
 
+static async Task TestRelatedDocuments(string root)
+{
+    string book = Path.Combine(root, "book");
+    string main = WriteDocument(book, "main.md");
+    File.WriteAllText(main, "[One](one.md) [Two](TWO.md#a) [Out](../out.md) [Deep](contents/a.md) [Data](data.yaml) [Gone](gone.md)\n");
+    string one = WriteDocument(book, "one.md");
+    string two = WriteDocument(book, "two.md");
+    File.WriteAllText(two, "\\input{contents/a.md}\n");
+    string input = WriteDocument(book, "contents/a.md");
+    string aside = WriteDocument(book, "aside.md");
+    WriteDocument(book, "data.yaml");
+    string outside = WriteDocument(root, "out.md");
+
+    var probe = new SessionProbe(one);
+    await probe.Session.ViewerReadyAsync();
+    string[] Names(string type) =>
+        [.. probe.Last(type).GetProperty("related").EnumerateArray().Select(document => document.GetProperty("name").GetString()!)];
+    Assert(Names("open-markdown").SequenceEqual(["main.md", "two.md"]),
+        "A chapter should come with main.md and the documents of the folder that it links to.");
+    JsonElement second = probe.Last("open-markdown").GetProperty("related")[1];
+    Assert(second.GetProperty("inputs").GetProperty("files")[0].GetProperty("id").GetString() == "contents/a.md" &&
+        probe.Session.Related!.Paths.Contains(input),
+        "A related document should come with the files it brings in, and they should be watched.");
+
+    var reference = new StatementReference("theorem", "2.4");
+    await probe.Session.OpenLinkAsync("main.md", null, new DocumentPosition(3, 0, 10), reference);
+    Assert(Names("open-markdown").SequenceEqual(["one.md", "two.md"]) &&
+        probe.Last("open-markdown").GetProperty("reference").GetProperty("number").GetString() == "2.4" &&
+        probe.Session.HistoryCount == 1,
+        "A link may name a statement of the document it opens, and Back should return.");
+
+    probe.Messages.Clear();
+    File.AppendAllText(input, "changed\n");
+    await probe.Session.ReloadAsync();
+    Assert(probe.Types().SequenceEqual(["related-documents-changed"]),
+        "A change in another document alone should not render the open one again.");
+    probe.Messages.Clear();
+    await probe.Session.ReloadAsync();
+    Assert(probe.Messages.Count == 0, "Unchanged documents should not be sent again.");
+    File.AppendAllText(main, "more\n");
+    await probe.Session.ReloadAsync();
+    Assert(probe.Types().SequenceEqual(["reload-markdown"]) && Names("reload-markdown").Length == 2,
+        "A changed document should be sent with the others.");
+
+    foreach (string alone in new[] { aside, input, outside })
+    {
+        await probe.Session.OpenAsync(alone);
+        Assert(probe.Last("open-markdown").GetProperty("related").ValueKind == JsonValueKind.Null,
+            $"{Path.GetFileName(alone)} is not part of the work.");
+    }
+}
+
 static async Task TestSessionEditing(string root)
 {
     string document = Path.Combine(root, "edit.md");
@@ -577,11 +630,22 @@ static async Task TestSavedPages(string root)
         data.GetProperty("macros").GetString()!.Contains("eps"),
         "A document should be saved as the viewer gets it, with the macros.");
 
+    string[] Related(string path) =>
+        [.. documents.Single(document => document.GetProperty("path").GetString() == path)
+            .GetProperty("related").EnumerateArray().Select(name => name.GetString()!)];
+    Assert(Related("main.md").SequenceEqual(["notes.md"]) && Related("notes.md").SequenceEqual(["main.md"]),
+        "The page should tell which of its documents belong to one work.");
+
     JsonElement opened = probe.Last("open-markdown");
     probe.Session.UpdateDraft(opened.GetProperty("contextId").GetInt32(), "# Draft\n", opened.GetProperty("revision").GetInt32());
     await probe.Session.SaveHtmlAsync(template, target);
     Assert(File.ReadAllText(target).Contains("# Draft") && File.ReadAllText(main) == text,
         "Unsaved text should be saved as shown, without changing the document.");
+
+    await probe.Session.OpenAsync(Path.Combine(book, "notes.md"));
+    await probe.Session.SaveHtmlAsync(template, target);
+    Assert(!File.ReadAllText(target).Contains("First%20Part"),
+        "A saved chapter should not contain other documents of its work.");
 
     await probe.Session.SaveHtmlAsync(Path.Combine(root, "missing.html"), target);
     Assert(probe.Errors.Count == 1, "A page that cannot be saved should be reported.");

@@ -78,6 +78,7 @@ internal sealed class ViewerSession
 
     public string? CurrentPath { get; private set; }
     public DocumentInputs? Inputs { get; private set; }
+    public RelatedDocuments? Related { get; private set; }
     public int HistoryCount => _history.Count;
     public bool HasDraft => _draft is not null;
 
@@ -97,7 +98,9 @@ internal sealed class ViewerSession
 
     public Task OpenAsync(string path) => RunAsync(() => OpenCoreAsync(path, OpenReason.Direct));
 
-    public Task OpenLinkAsync(string? href, string? sourceDocument, DocumentPosition? position) =>
+    /// <param name="reference">The statement to show in the document the link opens, in place of an anchor.</param>
+    public Task OpenLinkAsync(
+        string? href, string? sourceDocument, DocumentPosition? position, StatementReference? reference = null) =>
         RunAsync(async () =>
         {
             if (CurrentPath is null) return;
@@ -113,7 +116,7 @@ internal sealed class ViewerSession
             if (target is not null)
             {
                 await OpenCoreAsync(target, OpenReason.Link, historyPosition: position,
-                    fragment: MarkdownPaths.LinkFragment(href));
+                    fragment: MarkdownPaths.LinkFragment(href), reference: reference);
             }
         });
 
@@ -131,7 +134,10 @@ internal sealed class ViewerSession
         }
     });
 
-    /// <summary>Re-reads the open document after it, a file it brings in, or the macros changed on disk.</summary>
+    /// <summary>
+    /// Re-reads the open document after it, a file it brings in, the macros, or another document of its work
+    /// changed on disk. A change to the last alone leaves what is on screen, and any selection in it, as it is.
+    /// </summary>
     public Task ReloadAsync() => RunAsync(async () =>
     {
         string? path = CurrentPath;
@@ -143,17 +149,32 @@ internal sealed class ViewerSession
             {
                 string source = await DocumentFile.ReadTextAsync(path);
                 DocumentInputs? inputs = await Task.Run(() => FindInputs(path, source, Inputs));
+                RelatedDocuments? related = await Task.Run(() => RelatedDocuments.Load(path, source, Related));
                 Dictionary<string, string>? links = await Task.Run(() => FindLinks(path, source));
                 string? macros = await ReadMacrosAsync();
+                bool sameRelated = RelatedDocuments.HaveSameContent(related, Related);
                 bool unchanged = source == _source && macros == _macros && HaveSameLinks(links, _links) &&
                     (inputs is null ? Inputs is null : inputs.HasSameContent(Inputs));
-                if (unchanged) return;
+                if (unchanged)
+                {
+                    if (sameRelated) return;
+                    Related = related;
+                    _post(new
+                    {
+                        type = "related-documents-changed",
+                        contextId = _contextId,
+                        related = related?.ToMessage(),
+                    });
+                    DocumentChanged?.Invoke();
+                    return;
+                }
 
                 if (source != _source) _revision++;
                 _source = source;
                 _links = links;
                 _macros = macros;
                 Inputs = inputs;
+                Related = related;
                 _post(new
                 {
                     type = "reload-markdown",
@@ -164,6 +185,7 @@ internal sealed class ViewerSession
                     macros,
                     links,
                     inputs = inputs?.ToMessage(),
+                    related = related?.ToMessage(),
                 });
                 DocumentChanged?.Invoke();
                 return;
@@ -396,17 +418,20 @@ internal sealed class ViewerSession
         OpenReason reason,
         DocumentPosition? historyPosition = null,
         DocumentPosition? restorePosition = null,
-        string? fragment = null)
+        string? fragment = null,
+        StatementReference? reference = null)
     {
         string fullPath;
         string source;
         DocumentInputs? inputs;
+        RelatedDocuments? related;
         Dictionary<string, string>? links;
         try
         {
             fullPath = MarkdownPaths.Canonicalize(Path.GetFullPath(path));
             source = await DocumentFile.ReadTextAsync(fullPath);
             inputs = await Task.Run(() => FindInputs(fullPath, source, previous: null));
+            related = await Task.Run(() => RelatedDocuments.Load(fullPath, source));
             links = await Task.Run(() => FindLinks(fullPath, source));
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
@@ -427,6 +452,7 @@ internal sealed class ViewerSession
         string? previous = CurrentPath;
         CurrentPath = fullPath;
         Inputs = inputs;
+        Related = related;
         _source = source;
         _links = links;
         _macros = macros;
@@ -444,13 +470,16 @@ internal sealed class ViewerSession
             _history.Push(new DocumentHistoryEntry(previous, historyPosition));
         }
 
-        PostOpenMarkdown(restorePosition, fragment);
+        PostOpenMarkdown(restorePosition, fragment, reference);
         DocumentChanged?.Invoke();
         return OpenResult.Opened;
     }
 
-    /// <summary>Sends the current document; the viewer shows the anchor <paramref name="fragment"/>, else <paramref name="restorePosition"/>.</summary>
-    private void PostOpenMarkdown(DocumentPosition? restorePosition, string? fragment)
+    /// <summary>
+    /// Sends the current document; the viewer shows the statement <paramref name="reference"/> or the anchor
+    /// <paramref name="fragment"/>, else <paramref name="restorePosition"/>.
+    /// </summary>
+    private void PostOpenMarkdown(DocumentPosition? restorePosition, string? fragment, StatementReference? reference)
     {
         _post(new
         {
@@ -463,7 +492,9 @@ internal sealed class ViewerSession
             links = _links,
             restorePosition,
             fragment,
+            reference,
             inputs = Inputs?.ToMessage(),
+            related = Related?.ToMessage(),
         });
     }
 }
